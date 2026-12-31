@@ -68,7 +68,7 @@ local Config = {
     -- Perso fluo (local)
     localFluoEnabled = false, localFluoTransparency = 50,
     -- Divers
-    menuKeyName = "Insert",
+    menuKeyName = "Home",
 }
 
 local AIM_KEYS    = { "MouseButton1", "MouseButton2", "MouseButton3" }
@@ -667,7 +667,7 @@ end
 --============================================================= toggle du menu
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
-    if input.KeyCode == Enum.KeyCode.Insert then UI.toggleVisible() end
+    if input.KeyCode == Enum.KeyCode.Home then UI.toggleVisible() end
 end)
 
 --============================================================= ESP (Drawing)
@@ -1010,4 +1010,4 @@ task.spawn(function()
     end
 end)
 
-print("[SNIPER DUELS] script interne charge — INSERT pour ouvrir le menu.")
+print("[SNIPER DUELS] script interne charge — HOME pour ouvrir le menu.")
