@@ -157,511 +157,488 @@ local function worldToScreen(pos)
     return Vector2.new(screen.X, screen.Y)
 end
 
---============================================================= UI (bibliotheque maison, theme violet)
-local UI = {}
+--============================================================= UI (Canvas maison via Drawing, meme rendu que l'external)
+-- Fenetre fixe (non deplacee) centree a l'ouverture : evite un systeme de drag complet pour un gain
+-- visuel mineur. Tout le reste (bannieres, lueurs, icones dessinees, interrupteurs) est porte depuis
+-- SD_Canvas.hpp (le Canvas ImGui de la version C++), transpose sur la librairie Drawing.
+local UI = { open = false }
+local Canvas
 do
-    local ACCENT   = Color3.fromRGB(232, 125, 250)
-    local BG       = Color3.fromRGB(17, 14, 18)
-    local PANEL    = Color3.fromRGB(24, 20, 26)
-    local TEXT     = Color3.fromRGB(241, 237, 243)
-    local MUTED    = Color3.fromRGB(165, 155, 168)
-    local EDGE     = Color3.fromRGB(60, 50, 64)
+    local violet = Color3.fromRGB(232, 125, 250)
+    local text   = Color3.fromRGB(241, 237, 243)
+    local muted  = Color3.fromRGB(193, 184, 194)
+    local bg     = Color3.fromRGB(17, 14, 18)
+    local panel  = Color3.fromRGB(26, 20, 28)
+    local edge   = Color3.fromRGB(70, 58, 74)
+    local ink    = Color3.fromRGB(10, 8, 11)
+    local white  = Color3.fromRGB(255, 255, 255)
 
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "SniperDuelsInternal"
-    screenGui.ResetOnSpawn = false
-    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    screenGui.DisplayOrder = 999
-    screenGui.Parent = GUI_PARENT
+    local vp = Camera() and Camera().ViewportSize or Vector2.new(1280, 720)
+    local WIN = { w = 600, h = 460 }
+    WIN.x = math.max(20, (vp.X - WIN.w) / 2)
+    WIN.y = math.max(20, (vp.Y - WIN.h) / 2)
+    local LEFT, RIGHT, COLW = 122, 362, 226
 
-    local main = Instance.new("Frame")
-    main.Name = "Main"
-    main.Size = UDim2.fromOffset(600, 420)
-    main.Position = UDim2.new(0.5, -300, 0.5, -210)
-    main.BackgroundColor3 = BG
-    main.BorderSizePixel = 0
-    main.Visible = false
-    main.Parent = screenGui
-    Instance.new("UICorner", main).CornerRadius = UDim.new(0, 8)
+    local function P(lx, ly) return Vector2.new(WIN.x + lx, WIN.y + ly) end
 
-    -- deplacement de la fenetre (barre du haut)
-    local topBar = Instance.new("Frame")
-    topBar.Size = UDim2.new(1, 0, 0, 34)
-    topBar.BackgroundColor3 = PANEL
-    topBar.BorderSizePixel = 0
-    topBar.Parent = main
-    Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 8)
-    do
-        local title = Instance.new("TextLabel")
-        title.BackgroundTransparency = 1
-        title.Position = UDim2.fromOffset(12, 0)
-        title.Size = UDim2.new(1, -24, 1, 0)
-        title.Font = Enum.Font.GothamBold
-        title.TextSize = 14
-        title.TextColor3 = TEXT
-        title.TextXAlignment = Enum.TextXAlignment.Left
-        title.Text = "SNIPER DUELS"
-        title.Parent = topBar
-    end
-    do
-        local dragging, dragStart, startPos = false, nil, nil
-        topBar.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = true
-                dragStart = input.Position
-                startPos = main.Position
-                input.Changed:Connect(function()
-                    if input.UserInputState == Enum.UserInputState.End then dragging = false end
-                end)
-            end
+    --------------------------------------------------------------- construction des objets Drawing
+    local allDrawings = {}
+    local function newD(kind, props)
+        if not HAS_DRAWING then return nil end
+        local ok, obj = pcall(function()
+            local d = Drawing.new(kind)
+            for k, v in pairs(props) do d[k] = v end
+            return d
         end)
-        UserInputService.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                local delta = input.Position - dragStart
-                main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
-                                           startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-            end
-        end)
+        if not ok then return nil end
+        table.insert(allDrawings, obj)
+        return obj
     end
 
-    local sidebar = Instance.new("Frame")
-    sidebar.Size = UDim2.new(0, 130, 1, -34)
-    sidebar.Position = UDim2.fromOffset(0, 34)
-    sidebar.BackgroundColor3 = PANEL
-    sidebar.BorderSizePixel = 0
-    sidebar.Parent = main
-    local sideLayout = Instance.new("UIListLayout", sidebar)
-    sideLayout.Padding = UDim.new(0, 4)
-    sideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    local function setVisible(obj, v) if obj then obj.Visible = v end end
 
-    local content = Instance.new("Frame")
-    content.Size = UDim2.new(1, -130, 1, -34)
-    content.Position = UDim2.fromOffset(130, 34)
-    content.BackgroundTransparency = 1
-    content.Parent = main
+    --------------------------------------------------------------- Canvas primitives (equivalent SD_Canvas.hpp)
+    Canvas = {}
 
-    local pages, buttons = {}, {}
+    function Canvas.rect(lx, ly, w, h, color, transparency)
+        return newD("Square", { Position = P(lx, ly), Size = Vector2.new(w, h), Color = color,
+            Filled = true, Transparency = transparency or 1, Visible = true })
+    end
+    function Canvas.outline(lx, ly, w, h, color, thickness)
+        return newD("Square", { Position = P(lx, ly), Size = Vector2.new(w, h), Color = color,
+            Filled = false, Thickness = thickness or 1, Visible = true })
+    end
+    function Canvas.line(x1, y1, x2, y2, color, thickness)
+        return newD("Line", { From = P(x1, y1), To = P(x2, y2), Color = color,
+            Thickness = thickness or 1, Visible = true })
+    end
+    function Canvas.disk(lx, ly, r, color)
+        return newD("Circle", { Position = P(lx, ly), Radius = r, Color = color, Filled = true, Visible = true })
+    end
+    function Canvas.ring(lx, ly, r, color, thickness)
+        return newD("Circle", { Position = P(lx, ly), Radius = r, Color = color, Filled = false,
+            Thickness = thickness or 1, Visible = true })
+    end
+    -- lueur : plusieurs cercles superposes a alpha decroissant (equivalent circulaire du glow elliptique)
+    function Canvas.glow(lx, ly, r, color, intensity)
+        local layers = {}
+        for i = 3, 1, -1 do
+            local f = i / 3
+            layers[#layers + 1] = newD("Circle", { Position = P(lx, ly), Radius = r * f, Color = color,
+                Filled = true, Transparency = (intensity or 60) / 255 * (1.1 - f), Visible = true })
+        end
+        return layers
+    end
+    function Canvas.label(lx, ly, str, color, size, center)
+        return newD("Text", { Text = str, Position = P(lx, ly), Color = color, Size = size or 13,
+            Center = center or false, Outline = false, Visible = true })
+    end
+    -- rendu d'une courbe de Bezier cubique comme une polyligne (Drawing n'a pas de bezier natif)
+    local function bezierSegments(p0, p1, p2, p3, n, color, thickness)
+        local prev = p0
+        local segs = {}
+        for i = 1, n do
+            local t = i / n
+            local u = 1 - t
+            local x = u * u * u * p0.X + 3 * u * u * t * p1.X + 3 * u * t * t * p2.X + t * t * t * p3.X
+            local y = u * u * u * p0.Y + 3 * u * u * t * p1.Y + 3 * u * t * t * p2.Y + t * t * t * p3.Y
+            local cur = Vector2.new(x, y)
+            segs[#segs + 1] = newD("Line", { From = P(prev.X, prev.Y), To = P(cur.X, cur.Y),
+                Color = color, Thickness = thickness, Visible = true })
+            prev = cur
+        end
+        return segs
+    end
+
+    -- icones vectorielles (meme geometrie que icon() cote C++)
+    function Canvas.icon(kind, lx, ly, color)
+        if kind == "reticle" then
+            Canvas.ring(lx, ly, 5.4, color, 1.4)
+            Canvas.line(lx - 8.1, ly, lx - 3.6, ly, color, 1.4)
+            Canvas.line(lx + 3.6, ly, lx + 8.1, ly, color, 1.4)
+            Canvas.line(lx, ly - 8.1, lx, ly - 3.6, color, 1.4)
+            Canvas.line(lx, ly + 3.6, lx, ly + 8.1, color, 1.4)
+            Canvas.disk(lx, ly, 1.3, white)
+        elseif kind == "eye" then
+            bezierSegments(Vector2.new(lx - 7.6, ly), Vector2.new(lx - 3.2, ly - 5.6),
+                Vector2.new(lx + 3.2, ly - 5.6), Vector2.new(lx + 7.6, ly), 10, color, 1.3)
+            bezierSegments(Vector2.new(lx - 7.6, ly), Vector2.new(lx - 3.2, ly + 5.6),
+                Vector2.new(lx + 3.2, ly + 5.6), Vector2.new(lx + 7.6, ly), 10, color, 1.3)
+            Canvas.disk(lx, ly, 3, color)
+            Canvas.disk(lx, ly, 1.4, ink)
+        elseif kind == "sliders" then
+            for j = 0, 2 do
+                local yy = ly + 4.6 * (j - 1)
+                local xx = lx + (j == 1 and 2.6 or -2.6)
+                Canvas.line(lx - 6.7, yy, lx + 6.7, yy, color, 1.2)
+                Canvas.disk(xx, yy, 2, color)
+                Canvas.disk(xx, yy, 0.9, ink)
+            end
+        elseif kind == "gear" then
+            Canvas.ring(lx, ly, 5.6, color, 1.3)
+            for k = 0, 7 do
+                local ang = k * (math.pi / 4)
+                Canvas.disk(lx + math.cos(ang) * 7.4, ly + math.sin(ang) * 7.4, 1.1, color)
+            end
+            Canvas.disk(lx, ly, 2.1, color)
+            Canvas.disk(lx, ly, 1.0, ink)
+        end
+    end
+
+    --------------------------------------------------------------- entree souris (pas de clic natif sur Drawing)
+    local Mouse = { x = 0, y = 0, down = false, pressed = false, released = false }
+    UserInputService.InputBegan:Connect(function(input, processed)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            Mouse.down = true
+            Mouse.pressed = true
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input, processed)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            Mouse.down = false
+            Mouse.released = true
+        end
+    end)
+    local function hovered(lx, ly, w, h)
+        local m = UserInputService:GetMouseLocation()
+        Mouse.x, Mouse.y = m.X, m.Y
+        return Mouse.x >= WIN.x + lx and Mouse.x <= WIN.x + lx + w
+           and Mouse.y >= WIN.y + ly and Mouse.y <= WIN.y + ly + h
+    end
+
+    --------------------------------------------------------------- pages / cartes
+    local Pages = {}       -- [name] = { tick = function() end }
+    local navItems = {}    -- liste ordonnee { name=, icon=, bannerObjs={} }
     local activePage = nil
 
-    local function selectPage(name)
-        if activePage == name then return end
-        activePage = name
-        for n, pg in pairs(pages) do pg.Visible = (n == name) end
-        for n, b in pairs(buttons) do
-            b.BackgroundTransparency = (n == name) and 0.75 or 1
-            b.TextColor3 = (n == name) and TEXT or MUTED
+    local function selectPage(name) activePage = name end
+
+    function UI.addPage(name, iconKind)
+        Pages[name] = { widgets = {} }
+        table.insert(navItems, { name = name, icon = iconKind })
+        if not activePage then activePage = name end
+        return Pages[name]
+    end
+
+    -- fond general + sidebar, construits une fois
+    Canvas.rect(0, 0, WIN.w, WIN.h, bg)
+    Canvas.outline(0, 0, WIN.w, WIN.h, edge, 1)
+    Canvas.rect(0, 0, 112, WIN.h, panel)
+    Canvas.line(112, 0, 112, WIN.h, edge, 1)
+    Canvas.label(56, 24, "SD", violet, 20, true)
+
+    local navHit = {}
+    for i, item in ipairs(navItems) do
+        local yy = 60 + 38 * (i - 1)
+        local bannerBg = Canvas.rect(6, yy - 14, 100, 28, violet, 0.82)
+        local accentBar = Canvas.rect(6, yy - 14, 3, 28, violet)
+        Canvas.icon(item.icon, 26, yy, muted)
+        local lbl = Canvas.label(42, yy, item.name, muted, 13, false)
+        navHit[item.name] = { y = yy - 14, bannerBg = bannerBg, accentBar = accentBar, label = lbl, iconColor = violet }
+    end
+    -- pied de sidebar : vrai pseudo local
+    Canvas.disk(26, WIN.h - 24, 10, panel)
+    Canvas.ring(26, WIN.h - 24, 10, violet, 1.2)
+    local footerName = Canvas.label(44, WIN.h - 28, "...", text, 12, false)
+    local footerStatus = Canvas.label(44, WIN.h - 14, "En attente", muted, 10, false)
+
+    --------------------------------------------------------------- widgets generiques (ancres sur une carte)
+    local function cardHeader(page, colX, iconKind, title, subtitle, getBool, setBool)
+        Canvas.rect(colX, 54, COLW, WIN.h - 74, panel)
+        Canvas.outline(colX, 54, COLW, WIN.h - 74, edge, 1)
+        local bannerBg = Canvas.rect(colX, 54, COLW, 34, Color3.fromRGB(42, 26, 40))
+        Canvas.glow(colX + COLW * 0.4, 70, 30, violet, 40)
+        Canvas.icon(iconKind, colX + 20, 71, violet)
+        Canvas.label(colX + 36, 64, title, text, 13.5, false)
+        Canvas.label(colX + 36, 78, subtitle, muted, 10, false)
+        if getBool and setBool then
+            local onX = colX + COLW - 22
+            local track = Canvas.rect(onX - 16, 65, 32, 14, getBool() and violet or edge)
+            local knob = Canvas.disk(getBool() and (onX + 8) or (onX - 8), 71, 5, white)
+            table.insert(page.widgets, function()
+                local hov = hovered(colX + COLW - 40, 56, 40, 30)
+                if hov and UI._pressed() then setBool(not getBool()) end
+                local st = getBool()
+                track.Color = st and violet or edge
+                knob.Position = P(st and (onX + 8) or (onX - 8), 71)
+            end)
         end
     end
 
-    function UI.addPage(name)
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(1, -12, 0, 32)
-        btn.Position = UDim2.fromOffset(6, 0)
-        btn.BackgroundColor3 = ACCENT
-        btn.BackgroundTransparency = 1
-        btn.AutoButtonColor = false
-        btn.Font = Enum.Font.GothamSemibold
-        btn.TextSize = 13
-        btn.Text = name
-        btn.TextColor3 = MUTED
-        btn.Parent = sidebar
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-        buttons[name] = btn
+    local rowY = {}
+    local function nextRow(colX)
+        rowY[colX] = (rowY[colX] or 92) + 29
+        return rowY[colX]
+    end
+    local function resetRows() rowY = {} end
 
-        local page = Instance.new("ScrollingFrame")
-        page.Size = UDim2.fromScale(1, 1)
-        page.BackgroundTransparency = 1
-        page.BorderSizePixel = 0
-        page.ScrollBarThickness = 4
-        page.ScrollBarImageColor3 = ACCENT
-        page.CanvasSize = UDim2.new(0, 0, 0, 0)
-        page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        page.Visible = false
-        page.Parent = content
-        local layout = Instance.new("UIListLayout", page)
-        layout.Padding = UDim.new(0, 6)
-        layout.SortOrder = Enum.SortOrder.LayoutOrder
-        Instance.new("UIPadding", page).PaddingLeft = UDim.new(0, 10)
-        page.UIPadding.PaddingTop = UDim.new(0, 10)
-        page.UIPadding.PaddingRight = UDim.new(0, 10)
-
-        pages[name] = page
-        btn.MouseButton1Click:Connect(function() selectPage(name) end)
-        if not activePage then selectPage(name) end
-        return page
+    local function rowBg(colX, y, highlight)
+        return Canvas.rect(colX + 5, y - 13, COLW - 10, 26, highlight and Color3.fromRGB(58, 38, 60) or Color3.fromRGB(32, 25, 34))
     end
 
-    local function rowBase(parent, height)
-        local row = Instance.new("Frame")
-        row.Size = UDim2.new(1, -4, 0, height or 30)
-        row.BackgroundColor3 = PANEL
-        row.BorderSizePixel = 0
-        row.Parent = parent
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-        local label = Instance.new("TextLabel")
-        label.BackgroundTransparency = 1
-        label.Position = UDim2.fromOffset(10, 0)
-        label.Size = UDim2.new(1, -20, 1, 0)
-        label.Font = Enum.Font.Gotham
-        label.TextSize = 12.5
-        label.TextColor3 = TEXT
-        label.TextXAlignment = Enum.TextXAlignment.Left
-        label.Parent = row
-        return row, label
-    end
-
-    function UI.section(parent, text)
-        local lbl = Instance.new("TextLabel")
-        lbl.BackgroundTransparency = 1
-        lbl.Size = UDim2.new(1, -4, 0, 20)
-        lbl.Font = Enum.Font.GothamBold
-        lbl.TextSize = 12
-        lbl.TextColor3 = ACCENT
-        lbl.TextXAlignment = Enum.TextXAlignment.Left
-        lbl.Text = text
-        lbl.Parent = parent
-    end
-
-    function UI.toggle(parent, text, default, onChange)
-        local row, label = rowBase(parent)
-        label.Text = text
-        local state = default and true or false
-        local dot = Instance.new("Frame")
-        dot.Size = UDim2.fromOffset(34, 16)
-        dot.Position = UDim2.new(1, -44, 0.5, -8)
-        dot.BackgroundColor3 = state and ACCENT or Color3.fromRGB(66, 58, 70)
-        dot.BorderSizePixel = 0
-        dot.Parent = row
-        Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-        local knob = Instance.new("Frame")
-        knob.Size = UDim2.fromOffset(12, 12)
-        knob.Position = state and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
-        knob.BackgroundColor3 = Color3.new(1, 1, 1)
-        knob.BorderSizePixel = 0
-        knob.Parent = dot
-        Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-        local btn = Instance.new("TextButton")
-        btn.BackgroundTransparency = 1
-        btn.Size = UDim2.fromScale(1, 1)
-        btn.Text = ""
-        btn.Parent = row
-        btn.MouseButton1Click:Connect(function()
-            state = not state
-            dot.BackgroundColor3 = state and ACCENT or Color3.fromRGB(66, 58, 70)
-            knob.Position = state and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
-            if onChange then onChange(state) end
+    local function addToggle(page, colX, label, getFn, setFn)
+        local y = nextRow(colX)
+        local bg = rowBg(colX, y, getFn())
+        local lbl = Canvas.label(colX + 13, y, label, text, 11.6, false)
+        local onX = colX + COLW - 23
+        local track = Canvas.rect(onX - 14, y - 7, 28, 14, getFn() and violet or edge)
+        local knob = Canvas.disk(getFn() and (onX + 7) or (onX - 7), y, 5, white)
+        table.insert(page.widgets, function()
+            local hov = hovered(colX + 5, y - 13, COLW - 10, 26)
+            bg.Color = hov and Color3.fromRGB(58, 38, 60) or Color3.fromRGB(32, 25, 34)
+            if hov and UI._pressed() then
+                setFn(not getFn())
+            end
+            local st = getFn()
+            track.Color = st and violet or edge
+            knob.Position = P(st and (onX + 7) or (onX - 7), y)
         end)
-        return row
     end
 
-    function UI.slider(parent, text, min, max, default, fmt, onChange)
-        local row, label = rowBase(parent)
+    local function addSlider(page, colX, label, min, max, getFn, setFn, fmt)
+        local y = nextRow(colX)
         fmt = fmt or "%d"
-        local value = default
-        local valLbl = Instance.new("TextLabel")
-        valLbl.BackgroundTransparency = 1
-        valLbl.Position = UDim2.new(1, -60, 0, 0)
-        valLbl.Size = UDim2.fromOffset(52, 30)
-        valLbl.Font = Enum.Font.Gotham
-        valLbl.TextSize = 11.5
-        valLbl.TextColor3 = MUTED
-        valLbl.TextXAlignment = Enum.TextXAlignment.Right
-        valLbl.Text = string.format(fmt, value)
-        valLbl.Parent = row
-        label.Size = UDim2.new(1, -70, 1, 0)
-        label.Text = text
-
-        local track = Instance.new("Frame")
-        track.Size = UDim2.new(1, -20, 0, 3)
-        track.Position = UDim2.new(0, 10, 1, -8)
-        track.BackgroundColor3 = EDGE
-        track.BorderSizePixel = 0
-        track.Parent = row
-        local fill = Instance.new("Frame")
-        fill.BackgroundColor3 = ACCENT
-        fill.BorderSizePixel = 0
-        fill.Size = UDim2.new((value - min) / (max - min), 0, 1, 0)
-        fill.Parent = track
-
-        local dragging = false
         local wantsInt = fmt:find("%%d") ~= nil
-        local function setFromX(x)
-            local rel = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-            value = min + rel * (max - min)
-            if wantsInt then value = math.floor(value + 0.5) end
-            fill.Size = UDim2.new(rel, 0, 1, 0)
-            valLbl.Text = string.format(fmt, value)
-            if onChange then onChange(value) end
+        local bg = rowBg(colX, y, false)
+        local lbl = Canvas.label(colX + 13, y - 5, label, text, 11.2, false)
+        local valLbl = Canvas.label(colX + COLW - 13, y - 5, string.format(fmt, getFn()), muted, 10.5, false)
+        local trackX, trackW = colX + 13, COLW - 26
+        local trackBg = Canvas.line(trackX, y + 9, trackX + trackW, y + 9, edge, 2)
+        local fill = Canvas.line(trackX, y + 9, trackX + trackW * (getFn() - min) / (max - min), y + 9, violet, 2)
+        table.insert(page.widgets, function()
+            local hov = hovered(colX + 5, y - 13, COLW - 10, 26)
+            if hov and UI._pressed() then UI._draggingSlider = { trackX = trackX, trackW = trackW, min = min, max = max, setFn = setFn, wantsInt = wantsInt } end
+            if UI._draggingSlider and UI._draggingSlider.setFn == setFn and UI._draggingSlider.wantsInt == wantsInt and not UI._mouseDown() then
+                UI._draggingSlider = nil
+            end
+            local v = getFn()
+            valLbl.Text = string.format(fmt, v)
+            fill.To = P(trackX + trackW * math.clamp((v - min) / (max - min), 0, 1), y + 9)
+        end)
+    end
+
+    local function addDropdown(page, colX, label, options, getFn, setFn)
+        local y = nextRow(colX)
+        local bg = rowBg(colX, y, false)
+        Canvas.label(colX + 13, y, label, text, 11.2, false)
+        local valLbl = Canvas.label(colX + COLW - 13, y, tostring(getFn()), muted, 10.8, false)
+        table.insert(page.widgets, function()
+            local hov = hovered(colX + 5, y - 13, COLW - 10, 26)
+            if hov and UI._pressed() then
+                local cur = getFn()
+                local idx = 1
+                for i, v in ipairs(options) do if v == cur then idx = i end end
+                idx = (idx % #options) + 1
+                setFn(options[idx])
+            end
+            valLbl.Text = tostring(getFn())
+        end)
+    end
+
+    local function addAction(page, colX, label, onClick)
+        local y = nextRow(colX)
+        local bg = Canvas.rect(colX + 7, y - 12, COLW - 14, 24, Color3.fromRGB(40, 32, 42))
+        local outl = Canvas.outline(colX + 7, y - 12, COLW - 14, 24, edge, 1)
+        local lbl = Canvas.label(colX + COLW / 2, y, label, muted, 11.2, true)
+        table.insert(page.widgets, function()
+            local hov = hovered(colX + 7, y - 12, COLW - 14, 24)
+            lbl.Color = hov and violet or muted
+            if hov and UI._pressed() then onClick() end
+        end)
+    end
+
+    local function addInfo(page, colX, label, getText)
+        local y = nextRow(colX)
+        rowBg(colX, y, false)
+        Canvas.label(colX + 13, y, label, text, 11.2, false)
+        local valLbl = Canvas.label(colX + COLW - 13, y, getText(), muted, 10.5, false)
+        table.insert(page.widgets, function() valLbl.Text = getText() end)
+    end
+
+    local function addSection(page, colX, label)
+        local y = nextRow(colX) + 2
+        Canvas.label(colX + 13, y, label, violet, 11, false)
+        rowY[colX] = y + 8
+    end
+
+    --------------------------------------------------------------- etat partage du clic (edge-triggered)
+    UI._pressedThisTick = false
+    function UI._pressed() return UI._pressedThisTick end
+    function UI._mouseDown() return Mouse.down end
+
+    --------------------------------------------------------------- boucle de mise a jour
+    for _, obj in ipairs(allDrawings) do obj.Visible = false end -- caches tant que le menu n'est pas ouvert
+
+    function UI.tick()
+        if not UI.open then return end
+        UI._pressedThisTick = Mouse.pressed
+        Mouse.pressed = false
+        Mouse.released = false
+
+        -- barre laterale : selection + clic
+        for _, item in ipairs(navItems) do
+            local h = navHit[item.name]
+            local hov = hovered(6, h.y, 100, 28)
+            local sel = activePage == item.name
+            h.bannerBg.Transparency = sel and 0.82 or (hov and 0.9 or 1)
+            h.accentBar.Transparency = sel and 0 or 1
+            h.label.Color = sel and text or muted
+            if hov and UI._pressed() then selectPage(item.name) end
         end
-        track.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = true
-                setFromX(input.Position.X)
+        footerName.Text = (LocalPlayer.Name or "...")
+        footerStatus.Text = LocalPlayer.Character and "Connecte" or "En attente"
+
+        if UI._draggingSlider and Mouse.down then
+            local d = UI._draggingSlider
+            local rel = math.clamp((Mouse.x - WIN.x - d.trackX) / d.trackW, 0, 1)
+            local v = d.min + rel * (d.max - d.min)
+            if d.wantsInt then v = math.floor(v + 0.5) end
+            d.setFn(v)
+        end
+
+        for name, page in pairs(Pages) do
+            if name == activePage then
+                for _, fn in ipairs(page.widgets) do fn() end
             end
-        end)
-        UserInputService.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                setFromX(input.Position.X)
+        end
+        -- visibilite des cartes/pages : chaque page garde ses propres objets dans page.ownObjs
+        for name, page in pairs(Pages) do
+            local visible = (name == activePage)
+            if page.ownObjs then
+                for _, obj in ipairs(page.ownObjs) do
+                    if typeof(obj) == "table" then
+                        for _, o in ipairs(obj) do setVisible(o, visible) end
+                    else
+                        setVisible(obj, visible)
+                    end
+                end
             end
-        end)
-        UserInputService.InputEnded:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = false
+        end
+    end
+
+    function UI.toggleVisible()
+        UI.open = not UI.open
+        for _, obj in ipairs(allDrawings) do obj.Visible = UI.open end
+        if UI.open then
+            for name, page in pairs(Pages) do
+                if page.ownObjs then
+                    for _, obj in ipairs(page.ownObjs) do
+                        if typeof(obj) == "table" then
+                            for _, o in ipairs(obj) do setVisible(o, name == activePage) end
+                        else
+                            setVisible(obj, name == activePage)
+                        end
+                    end
+                end
             end
-        end)
-        return row
+        end
     end
 
-    function UI.dropdown(parent, text, options, default, onChange)
-        local row, label = rowBase(parent)
-        label.Size = UDim2.new(1, -110, 1, 0)
-        label.Text = text
-        local idx = 1
-        for i, v in ipairs(options) do if v == default then idx = i end end
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.fromOffset(92, 22)
-        btn.Position = UDim2.new(1, -100, 0.5, -11)
-        btn.BackgroundColor3 = EDGE
-        btn.AutoButtonColor = false
-        btn.Font = Enum.Font.Gotham
-        btn.TextSize = 11.5
-        btn.TextColor3 = TEXT
-        btn.Text = tostring(options[idx])
-        btn.Parent = row
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
-        btn.MouseButton1Click:Connect(function()
-            idx = (idx % #options) + 1
-            btn.Text = tostring(options[idx])
-            if onChange then onChange(options[idx], idx) end
-        end)
-        return row
+    --------------------------------------------------------------- API exposee pour construire les pages
+    -- Chaque appel ci-dessous track les Drawing crees entre son debut et sa fin pour les rattacher a la page
+    -- (permet de cacher/montrer par page malgre un seul pool global d'objets Drawing).
+    local function trackPage(page, fn)
+        local before = #allDrawings
+        fn()
+        page.ownObjs = page.ownObjs or {}
+        for i = before + 1, #allDrawings do table.insert(page.ownObjs, allDrawings[i]) end
     end
 
-    function UI.button(parent, text, onClick)
-        local row = Instance.new("TextButton")
-        row.Size = UDim2.new(1, -4, 0, 30)
-        row.BackgroundColor3 = PANEL
-        row.AutoButtonColor = false
-        row.BorderSizePixel = 0
-        row.Font = Enum.Font.GothamSemibold
-        row.TextSize = 12.5
-        row.TextColor3 = ACCENT
-        row.Text = text
-        row.Parent = parent
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-        row.MouseButton1Click:Connect(function() if onClick then onClick() end end)
-        return row
+    function UI.card(page, colX, iconKind, title, subtitle, getBool, setBool)
+        resetRows()
+        trackPage(page, function() cardHeader(page, colX, iconKind, title, subtitle, getBool, setBool) end)
     end
-
-    function UI.label(parent, text)
-        local lbl = Instance.new("TextLabel")
-        lbl.BackgroundTransparency = 1
-        lbl.Size = UDim2.new(1, -4, 0, 20)
-        lbl.Font = Enum.Font.Gotham
-        lbl.TextSize = 11.5
-        lbl.TextColor3 = MUTED
-        lbl.TextXAlignment = Enum.TextXAlignment.Left
-        lbl.Text = text
-        lbl.Parent = parent
-        return lbl
-    end
-
-    function UI.textbox(parent, placeholder)
-        local row = Instance.new("Frame")
-        row.Size = UDim2.new(1, -4, 0, 30)
-        row.BackgroundColor3 = PANEL
-        row.BorderSizePixel = 0
-        row.Parent = parent
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-        local box = Instance.new("TextBox")
-        box.BackgroundTransparency = 1
-        box.Position = UDim2.fromOffset(10, 0)
-        box.Size = UDim2.new(1, -20, 1, 0)
-        box.Font = Enum.Font.Gotham
-        box.TextSize = 12.5
-        box.TextColor3 = TEXT
-        box.PlaceholderText = placeholder or ""
-        box.Text = ""
-        box.ClearTextOnFocus = false
-        box.TextXAlignment = Enum.TextXAlignment.Left
-        box.Parent = row
-        return box
-    end
-
-    UI.root = main
-    UI.toggleVisible = function() main.Visible = not main.Visible end
+    function UI.toggle(page, colX, label, getFn, setFn) trackPage(page, function() addToggle(page, colX, label, getFn, setFn) end) end
+    function UI.slider(page, colX, label, min, max, getFn, setFn, fmt) trackPage(page, function() addSlider(page, colX, label, min, max, getFn, setFn, fmt) end) end
+    function UI.dropdown(page, colX, label, options, getFn, setFn) trackPage(page, function() addDropdown(page, colX, label, options, getFn, setFn) end) end
+    function UI.action(page, colX, label, onClick) trackPage(page, function() addAction(page, colX, label, onClick) end) end
+    function UI.info(page, colX, label, getText) trackPage(page, function() addInfo(page, colX, label, getText) end) end
+    function UI.section(page, colX, label) trackPage(page, function() addSection(page, colX, label) end) end
+    UI.LEFT, UI.RIGHT = LEFT, RIGHT
 end
 
 --============================================================= pages
-local pagePlayer  = UI.addPage("Player")
-local pageCombat  = UI.addPage("Combat")
-local pageEsp     = UI.addPage("ESP")
-local pageConfig  = UI.addPage("Config")
+local pagePlayer  = UI.addPage("Player", "sliders")
+local pageCombat  = UI.addPage("Combat", "reticle")
+local pageEsp     = UI.addPage("ESP", "eye")
+local pageConfig  = UI.addPage("Config", "gear")
 
 -- Player -------------------------------------------------------------------
-UI.section(pagePlayer, "Movement")
-UI.toggle(pagePlayer, "WalkSpeed", Config.walkEnabled, function(v) Config.walkEnabled = v end)
-UI.slider(pagePlayer, "Vitesse", 16, 500, Config.walkSpeed, "%d", function(v) Config.walkSpeed = v end)
-UI.toggle(pagePlayer, "JumpPower", Config.jumpEnabled, function(v) Config.jumpEnabled = v end)
-UI.slider(pagePlayer, "Puissance", 50, 500, Config.jumpPower, "%d", function(v) Config.jumpPower = v end)
-UI.toggle(pagePlayer, "FOV camera", Config.camFovEnabled, function(v) Config.camFovEnabled = v end)
-UI.slider(pagePlayer, "FOV", 30, 120, Config.camFov, "%d", function(v) Config.camFov = v end)
-UI.toggle(pagePlayer, "Debloquer la vue 3e personne", Config.thirdPersonEnabled, function(v) Config.thirdPersonEnabled = v end)
-UI.slider(pagePlayer, "Distance de zoom", 4, 60, Config.thirdPersonMaxZoom, "%d", function(v) Config.thirdPersonMaxZoom = v end)
+UI.card(pagePlayer, UI.LEFT, "sliders", "Player", "Vitesse, saut, FOV camera")
+UI.toggle(pagePlayer, UI.LEFT, "WalkSpeed", function() return Config.walkEnabled end, function(v) Config.walkEnabled = v end)
+UI.slider(pagePlayer, UI.LEFT, "Vitesse", 16, 500, function() return Config.walkSpeed end, function(v) Config.walkSpeed = v end, "%d")
+UI.toggle(pagePlayer, UI.LEFT, "JumpPower", function() return Config.jumpEnabled end, function(v) Config.jumpEnabled = v end)
+UI.slider(pagePlayer, UI.LEFT, "Puissance", 50, 500, function() return Config.jumpPower end, function(v) Config.jumpPower = v end, "%d")
+UI.toggle(pagePlayer, UI.LEFT, "FOV camera", function() return Config.camFovEnabled end, function(v) Config.camFovEnabled = v end)
+UI.slider(pagePlayer, UI.LEFT, "FOV", 30, 120, function() return Config.camFov end, function(v) Config.camFov = v end, "%d")
+UI.toggle(pagePlayer, UI.LEFT, "Vue 3e personne", function() return Config.thirdPersonEnabled end, function(v) Config.thirdPersonEnabled = v end)
+UI.slider(pagePlayer, UI.LEFT, "Distance de zoom", 4, 60, function() return Config.thirdPersonMaxZoom end, function(v) Config.thirdPersonMaxZoom = v end, "%d")
+
+UI.card(pagePlayer, UI.RIGHT, "gear", "Etat", "Diagnostic en direct")
+UI.info(pagePlayer, UI.RIGHT, "Joueur", function() return LocalPlayer.Name end)
+UI.info(pagePlayer, UI.RIGHT, "Personnage", function() return LocalPlayer.Character and "present" or "absent" end)
+UI.info(pagePlayer, UI.RIGHT, "Joueurs en jeu", function() return tostring(#Players:GetPlayers()) end)
 
 -- Combat ---------------------------------------------------------------------
-UI.section(pageCombat, "Aimbot")
-UI.toggle(pageCombat, "Aimbot actif", Config.aimEnabled, function(v) Config.aimEnabled = v end)
-UI.dropdown(pageCombat, "Touche d'activation", AIM_KEYS, Config.aimKeyName, function(v) Config.aimKeyName = v end)
-UI.dropdown(pageCombat, "Point d'impact", AIM_BONES, Config.aimBone, function(v) Config.aimBone = v end)
-UI.slider(pageCombat, "FOV", 50, 1500, Config.aimFov, "%d px", function(v) Config.aimFov = v end)
-UI.slider(pageCombat, "Smoothness", 5, 90, math.floor(Config.aimSmooth * 100), "%d%%", function(v) Config.aimSmooth = v / 100 end)
-UI.toggle(pageCombat, "Cercle FOV", Config.aimShowFov, function(v) Config.aimShowFov = v end)
+UI.card(pageCombat, UI.LEFT, "reticle", "Aimbot", "Verrouillage camera", function() return Config.aimEnabled end, function(v) Config.aimEnabled = v end)
+UI.dropdown(pageCombat, UI.LEFT, "Touche", AIM_KEYS, function() return Config.aimKeyName end, function(v) Config.aimKeyName = v end)
+UI.dropdown(pageCombat, UI.LEFT, "Point d'impact", AIM_BONES, function() return Config.aimBone end, function(v) Config.aimBone = v end)
+UI.slider(pageCombat, UI.LEFT, "FOV", 50, 1500, function() return Config.aimFov end, function(v) Config.aimFov = v end, "%d px")
+UI.slider(pageCombat, UI.LEFT, "Smoothness", 5, 90, function() return math.floor(Config.aimSmooth * 100) end, function(v) Config.aimSmooth = v / 100 end, "%d%%")
+UI.toggle(pageCombat, UI.LEFT, "Cercle FOV", function() return Config.aimShowFov end, function(v) Config.aimShowFov = v end)
+UI.section(pageCombat, UI.LEFT, "Divers")
+UI.toggle(pageCombat, UI.LEFT, "Instant lock + tir", function() return Config.autoLockEnabled end, function(v) Config.autoLockEnabled = v end)
+UI.slider(pageCombat, UI.LEFT, "Cooldown", 100, 3000, function() return math.floor(Config.autoShotCooldown * 1000) end, function(v) Config.autoShotCooldown = v / 1000 end, "%d ms")
+UI.toggle(pageCombat, UI.LEFT, "Spinbot", function() return Config.spinEnabled end, function(v) Config.spinEnabled = v end)
+UI.slider(pageCombat, UI.LEFT, "Vitesse rotation", 60, 3000, function() return Config.spinSpeed end, function(v) Config.spinSpeed = v end, "%d deg/s")
+UI.toggle(pageCombat, UI.LEFT, "Balles traversantes", function() return Config.wallbangEnabled end, function(v) Config.wallbangEnabled = v end)
 
-UI.section(pageCombat, "Silent Aim")
-UI.toggle(pageCombat, "Silent aim actif", Config.silentEnabled, function(v) Config.silentEnabled = v end)
-UI.dropdown(pageCombat, "Touche de tir", AIM_KEYS, Config.silentKeyName, function(v) Config.silentKeyName = v end)
-UI.slider(pageCombat, "FOV silent", 50, 1500, Config.silentFov, "%d px", function(v) Config.silentFov = v end)
-UI.slider(pageCombat, "Maintien camera", 1, 10, Config.silentHoldFrames, "%d frames", function(v) Config.silentHoldFrames = v end)
-
-UI.section(pageCombat, "Instant lock")
-UI.toggle(pageCombat, "Instant lock + tir", Config.autoLockEnabled, function(v) Config.autoLockEnabled = v end)
-UI.slider(pageCombat, "Cooldown", 100, 3000, math.floor(Config.autoShotCooldown * 1000), "%d ms",
-    function(v) Config.autoShotCooldown = v / 1000 end)
-
-UI.section(pageCombat, "Divers")
-UI.toggle(pageCombat, "Spinbot", Config.spinEnabled, function(v) Config.spinEnabled = v end)
-UI.slider(pageCombat, "Vitesse rotation", 60, 3000, Config.spinSpeed, "%d deg/s", function(v) Config.spinSpeed = v end)
-UI.toggle(pageCombat, "Balles traversantes (CanQuery)", Config.wallbangEnabled, function(v) Config.wallbangEnabled = v end)
+UI.card(pageCombat, UI.RIGHT, "gear", "Silent Aim", "Snap camera au tir", function() return Config.silentEnabled end, function(v) Config.silentEnabled = v end)
+UI.dropdown(pageCombat, UI.RIGHT, "Touche de tir", AIM_KEYS, function() return Config.silentKeyName end, function(v) Config.silentKeyName = v end)
+UI.slider(pageCombat, UI.RIGHT, "FOV silent", 50, 1500, function() return Config.silentFov end, function(v) Config.silentFov = v end, "%d px")
+UI.slider(pageCombat, UI.RIGHT, "Maintien camera", 1, 10, function() return Config.silentHoldFrames end, function(v) Config.silentHoldFrames = v end, "%d frames")
 
 -- ESP --------------------------------------------------------------------
-UI.section(pageEsp, "ESP")
-UI.toggle(pageEsp, "ESP actif", Config.espEnabled, function(v) Config.espEnabled = v end)
-UI.toggle(pageEsp, "Boxes", Config.espBoxes, function(v) Config.espBoxes = v end)
-UI.toggle(pageEsp, "Barre de vie", Config.espHealth, function(v) Config.espHealth = v end)
-UI.toggle(pageEsp, "Noms", Config.espNames, function(v) Config.espNames = v end)
-UI.toggle(pageEsp, "Ignorer mon equipe", Config.espTeam, function(v) Config.espTeam = v end)
-UI.slider(pageEsp, "Distance max", 100, 10000, Config.espDist, "%d", function(v) Config.espDist = v end)
+UI.card(pageEsp, UI.LEFT, "eye", "ESP", "Visibilite des joueurs", function() return Config.espEnabled end, function(v) Config.espEnabled = v end)
+UI.toggle(pageEsp, UI.LEFT, "Boxes", function() return Config.espBoxes end, function(v) Config.espBoxes = v end)
+UI.toggle(pageEsp, UI.LEFT, "Barre de vie", function() return Config.espHealth end, function(v) Config.espHealth = v end)
+UI.toggle(pageEsp, UI.LEFT, "Noms", function() return Config.espNames end, function(v) Config.espNames = v end)
+UI.toggle(pageEsp, UI.LEFT, "Ignorer mon equipe", function() return Config.espTeam end, function(v) Config.espTeam = v end)
+UI.slider(pageEsp, UI.LEFT, "Distance max", 100, 10000, function() return Config.espDist end, function(v) Config.espDist = v end, "%d")
 
-UI.section(pageEsp, "Chams")
-UI.toggle(pageEsp, "Chams actifs (Highlight natif)", Config.chamsEnabled, function(v) Config.chamsEnabled = v end)
-UI.slider(pageEsp, "Transparence du remplissage", 0, 100, math.floor(Config.chamsFillTransparency * 100), "%d%%",
-    function(v) Config.chamsFillTransparency = v / 100 end)
-
-UI.section(pageEsp, "Perso fluo (local)")
-UI.toggle(pageEsp, "Perso fluo", Config.localFluoEnabled, function(v) Config.localFluoEnabled = v end)
-UI.slider(pageEsp, "Transparence", 0, 90, Config.localFluoTransparency, "%d%%", function(v) Config.localFluoTransparency = v end)
+UI.card(pageEsp, UI.RIGHT, "gear", "Chams / Fluo", "Highlight natif", function() return Config.chamsEnabled end, function(v) Config.chamsEnabled = v end)
+UI.slider(pageEsp, UI.RIGHT, "Transparence chams", 0, 100, function() return math.floor(Config.chamsFillTransparency * 100) end, function(v) Config.chamsFillTransparency = v / 100 end, "%d%%")
+UI.toggle(pageEsp, UI.RIGHT, "Perso fluo (local)", function() return Config.localFluoEnabled end, function(v) Config.localFluoEnabled = v end)
+UI.slider(pageEsp, UI.RIGHT, "Transparence fluo", 0, 90, function() return Config.localFluoTransparency end, function(v) Config.localFluoTransparency = v end, "%d%%")
 
 -- Config -----------------------------------------------------------------
-UI.section(pageConfig, "Creer un profil")
-local newNameBox = UI.textbox(pageConfig, "ex: Duels-FFA")
-local activeLabel = UI.label(pageConfig, "Profil actif : aucun")
-local listHolder
-
-local function makeSmallButton(parent, text, posX)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(60, 22)
-    b.Position = UDim2.new(0, posX, 0, 24)
-    b.BackgroundColor3 = Color3.fromRGB(60, 50, 64)
-    b.Text = text
-    b.TextSize = 11
-    b.TextColor3 = Color3.fromRGB(241, 237, 243)
-    b.Font = Enum.Font.Gotham
-    b.AutoButtonColor = false
-    b.Parent = parent
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
-    return b
-end
-
-local function refreshConfigList()
-    for _, c in ipairs(listHolder:GetChildren()) do
-        if not c:IsA("UIListLayout") then c:Destroy() end
-    end
-    for _, name in ipairs(cfgList()) do
-        local row = Instance.new("Frame")
-        row.Size = UDim2.new(1, -4, 0, 50)
-        row.BackgroundColor3 = Color3.fromRGB(24, 20, 26)
-        row.BorderSizePixel = 0
-        row.Parent = listHolder
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-
-        local lbl = Instance.new("TextLabel")
-        lbl.BackgroundTransparency = 1
-        lbl.Position = UDim2.fromOffset(8, 2)
-        lbl.Size = UDim2.new(1, -16, 0, 18)
-        lbl.Font = Enum.Font.GothamSemibold
-        lbl.TextSize = 12
-        lbl.TextColor3 = Color3.fromRGB(241, 237, 243)
-        lbl.TextXAlignment = Enum.TextXAlignment.Left
-        lbl.Text = name
-        lbl.Parent = row
-
-        local renameBox = Instance.new("TextBox")
-        renameBox.Position = UDim2.fromOffset(8, 24)
-        renameBox.Size = UDim2.fromOffset(150, 22)
-        renameBox.BackgroundColor3 = Color3.fromRGB(17, 14, 18)
-        renameBox.Font = Enum.Font.Gotham
-        renameBox.TextSize = 11.5
-        renameBox.TextColor3 = Color3.fromRGB(241, 237, 243)
-        renameBox.Text = name
-        renameBox.ClearTextOnFocus = false
-        renameBox.Visible = false
-        renameBox.Parent = row
-        Instance.new("UICorner", renameBox).CornerRadius = UDim.new(0, 5)
-
-        local loadBtn = makeSmallButton(row, "Charger", 166)
-        local renBtn = makeSmallButton(row, "Renommer", 230)
-        local delBtn = makeSmallButton(row, "Suppr", 296)
-
-        loadBtn.MouseButton1Click:Connect(function()
-            if cfgLoad(name) then activeLabel.Text = "Profil actif : " .. name end
-        end)
-        renBtn.MouseButton1Click:Connect(function()
-            if renameBox.Visible then
-                local newName = renameBox.Text:gsub("[^%w _-]", "")
-                if newName ~= "" and newName ~= name and cfgRename(name, newName) then
-                    if activeLabel.Text == "Profil actif : " .. name then
-                        activeLabel.Text = "Profil actif : " .. newName
-                    end
-                    refreshConfigList()
-                    return
-                end
-                renameBox.Visible = false
-                renBtn.Text = "Renommer"
-            else
-                renameBox.Visible = true
-                renBtn.Text = "OK"
-            end
-        end)
-        delBtn.MouseButton1Click:Connect(function()
-            cfgDelete(name)
-            refreshConfigList()
-        end)
-    end
-end
-
-UI.button(pageConfig, "Creer / enregistrer", function()
-    local name = newNameBox.Text:gsub("[^%w _-]", ""):gsub("^%s+", ""):gsub("%s+$", "")
-    if name ~= "" then
-        cfgSave(name)
-        activeLabel.Text = "Profil actif : " .. name
-        newNameBox.Text = ""
-        refreshConfigList()
-    end
+local s_cfgActive = "aucun"
+UI.card(pageConfig, UI.LEFT, "gear", "Config", "Creer un profil de reglages")
+UI.action(pageConfig, UI.LEFT, "Creer / enregistrer (reglages actuels)", function()
+    local name = "profil_" .. tostring(math.floor(tick()))
+    cfgSave(name)
+    s_cfgActive = name
 end)
-
-UI.section(pageConfig, "Profils enregistres")
-listHolder = Instance.new("Frame")
-listHolder.Size = UDim2.new(1, -4, 0, 0)
-listHolder.AutomaticSize = Enum.AutomaticSize.Y
-listHolder.BackgroundTransparency = 1
-listHolder.Parent = pageConfig
-local listLayout = Instance.new("UIListLayout", listHolder)
-listLayout.Padding = UDim.new(0, 4)
-refreshConfigList()
-
+UI.info(pageConfig, UI.LEFT, "Profil actif", function() return s_cfgActive end)
 if not HAS_FILES then
-    UI.label(pageConfig, "(executeur sans ecriture de fichiers : profils indisponibles)")
+    UI.info(pageConfig, UI.LEFT, "Fichiers", function() return "indisponibles sur cet executeur" end)
+end
+
+UI.card(pageConfig, UI.RIGHT, "gear", "Profils enregistres", "Cliquer pour charger / supprimer")
+-- Limite connue : cette liste est figee au chargement du script (les Drawing sont crees une fois,
+-- pas de reconstruction dynamique) ; un profil cree pendant la session apparait apres un rechargement.
+local existingProfiles = cfgList()
+if #existingProfiles == 0 then
+    UI.info(pageConfig, UI.RIGHT, "Profils", function() return "aucun pour l'instant" end)
+else
+    for _, pname in ipairs(existingProfiles) do
+        UI.action(pageConfig, UI.RIGHT, "Charger : " .. pname, function()
+            if cfgLoad(pname) then s_cfgActive = pname end
+        end)
+        UI.action(pageConfig, UI.RIGHT, "Supprimer : " .. pname, function()
+            cfgDelete(pname)
+        end)
+    end
 end
 
 --============================================================= toggle du menu
@@ -669,6 +646,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     if input.KeyCode == Enum.KeyCode.Home then UI.toggleVisible() end
 end)
+RunService.RenderStepped:Connect(function() UI.tick() end)
 
 --============================================================= ESP (Drawing)
 local espObjects = {} -- [player] = { box=, healthBg=, health=, name=, dist= }
