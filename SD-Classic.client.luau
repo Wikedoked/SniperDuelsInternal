@@ -316,7 +316,7 @@ local function aimKey(d) return d.activation=="Hold Key" end
 -- vides, le module travaille en automatique sur le premier Vector3 ou CFrame trouvé.
 local function defaultSilent()
     return {on=false,part="Head",fov=200,los=false,ignoreTeam=true,
-        hookmouse=true,hookray=true,hookremote=true,remote="",argindex=0}
+        hookmouse=false,hookray=true,hookremote=true,remote="",argindex=0}
 end
 local silent=defaultSilent()
 local function silentNeedsIndex(d) return d.hookremote end
@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.25"}
+    models={},clones={},hidden={},version="2027-01-02.26"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2860,7 +2860,28 @@ local function silentPick()
     end
     return best
 end
-local silentState={hooked=false,logging=false,seen={},dead=false}
+local silentState={hooked=false,logging=false,seen={},dead=false,pickFrame=-1,picked=nil,mouse=nil}
+-- Cible mise en cache pour la frame en cours. silentPick balaie tous les joueurs et tire
+-- des rayons ; le hook __index est appelé à chaque lecture de propriété du jeu, et un scan
+-- complet par lecture gelait le client. Un scan par frame au maximum.
+function silentState.target()
+    local now=os.clock()
+    -- Huit millisecondes : plus court qu'une frame à 120 images par seconde, donc au plus
+    -- un balayage par frame quoi que fasse le jeu avec ses lectures.
+    if now-silentState.pickFrame<.008 then return silentState.picked end
+    silentState.pickFrame=now
+    silentState.picked=silentPick()
+    return silentState.picked
+end
+-- La souris du joueur, obtenue une fois. Comparer une instance est immédiat, là où un
+-- pcall suivi d'un IsA sur chaque lecture de Hit coûtait à chaque appel.
+function silentState.isMouse(self)
+    if silentState.mouse==nil then
+        local ok,m=pcall(function() return Players.LocalPlayer:GetMouse() end)
+        silentState.mouse=(ok and m) or false
+    end
+    return silentState.mouse and self==silentState.mouse
+end
 local function silentReady()
     return silent.on and not main.Visible and not silentState.dead
 end
@@ -2922,8 +2943,10 @@ installSilent=function()
         local oldNamecall=mt.__namecall
         local oldIndex=mt.__index
         mt.__namecall=newc(function(self,...)
-            local method=getnc()
+            -- checkcaller avant getnamecallmethod : le test le moins cher passe en premier,
+            -- et il écarte tous les appels venant de nos propres scripts.
             if checkc and checkc() then return oldNamecall(self,...) end
+            local method=getnc()
             if silentState.logging and (method=="FireServer" or method=="InvokeServer") then
                 local okName,rawName=pcall(function() return self.Name end)
                 local key=(okName and rawName or tostring(self))
@@ -2963,7 +2986,7 @@ installSilent=function()
                         named=okName and silentState.plain(name)==silentState.plain(silent.remote)
                     end
                     if named then
-                        local target=silentPick()
+                        local target=silentState.target()
                         if target then
                             local args=table.pack(...)
                             if redirectArgs(args,args.n,target) then
@@ -2973,7 +2996,7 @@ installSilent=function()
                     end
                 end
                 if silent.hookray and (method=="Raycast" or method=="FindPartOnRay") then
-                    local target=silentPick()
+                    local target=silentState.target()
                     if target then
                         local args=table.pack(...)
                         if method=="Raycast" and typeof(args[1])=="Vector3" and typeof(args[2])=="Vector3" then
@@ -2997,15 +3020,27 @@ installSilent=function()
             end
             return oldNamecall(self,...)
         end)
+        -- __index est appelé pour CHAQUE lecture de propriété de CHAQUE instance du jeu.
+        -- Tout ce qui est cher doit venir après le test le plus sélectif. Ordre : la clé
+        -- d'abord, ce qui écarte la quasi-totalité des appels en une comparaison de chaîne,
+        -- puis le réglage, puis l'identité de la souris, et seulement ensuite le balayage.
         mt.__index=newc(function(self,key)
-            if (not checkc or not checkc()) and silentReady() and silent.hookmouse
-                and (key=="Hit" or key=="Target") then
-                local isMouse=false
-                pcall(function() isMouse=typeof(self)=="Instance" and self:IsA("Mouse") end)
-                if isMouse then
-                    local target=silentPick()
+            if key=="Hit" or key=="Target" then
+                if silent.hookmouse and silentReady()
+                    and (not checkc or not checkc())
+                    and silentState.isMouse(self) then
+                    local target=silentState.target()
                     if target then
-                        if key=="Hit" then return CFrame.new(target.Position) end
+                        if key=="Hit" then
+                            -- L'orientation de la souris est conservée : un CFrame sans
+                            -- rotation cassait les scripts de déplacement du jeu, qui lisent
+                            -- Mouse.Hit pour orienter le personnage.
+                            local ok,current=pcall(function() return oldIndex(self,key) end)
+                            if ok and typeof(current)=="CFrame" then
+                                return current-current.Position+target.Position
+                            end
+                            return CFrame.new(target.Position)
+                        end
                         return target
                     end
                 end
