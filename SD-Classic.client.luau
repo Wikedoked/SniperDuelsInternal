@@ -600,7 +600,9 @@ local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview D
 local miscOptions={
     {"Field of View","fov","number",112,30,120,"%d"},
     {"FOV Mode","fovmode","list",141,{"Vertical","Diagonal","MaxAxis"}},
-    {"Stretch","width","number",170,50,200,"%d%%"},
+    -- 150 % est le maximum que la caméra accepte : chaque axe doit rester entre -20 % et +20 %,
+    -- et 1,2 / 0,8 = 1,5. Au-delà, le moteur remet la matrice à la normale.
+    {"Stretch","width","number",170,50,150,"%d%%"},
     {"Camera Distance","zoom","number",199,0,128,"%d"},
     {"Force First Person","firstperson","toggle",228},
     {"Graphics Quality","quality","number",257,0,21,"%d"},
@@ -669,7 +671,7 @@ local function stretchFactor()
     local m=pages[1].misc
     if not m.on then return 1 end
     -- Sous 100 l'image est tirée en largeur, au-dessus elle est resserrée. 100 ne touche à rien.
-    return math.clamp(m.width,50,200)/100
+    return math.clamp(m.width,50,150)/100
 end
 local function stepStretch()
     local factor=stretchFactor()
@@ -1312,7 +1314,7 @@ paint=function()
         refreshReadouts=function()
             local cam=workspace.CurrentCamera
             local window,stretch,shape="unknown","off","native"
-            local factor=m.on and math.clamp(m.width,50,200)/100 or 1
+            local factor=m.on and math.clamp(m.width,50,150)/100 or 1
             if cam then
                 local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
                 window=round(vw).." x "..round(vh)
