@@ -886,7 +886,7 @@ local IMAGES_GANTS={}
 -- relevé, pour qu'une question « quelle version tourne » ait une réponse et pas une
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
-    equipped=nil,originals=nil,conns={},lastReport="",lines={},version="2027-01-01.9"}
+    equipped=nil,originals=nil,conns={},lastReport="",lines={},version="2027-01-01.10"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1215,15 +1215,24 @@ function changer.dump(reason)
     else
         changer.say("aucun nom approchant : les modeles ne sont pas repliques au client.")
     end
+    local text=table.concat(changer.lines,"\n")
     local written=false
     if canStore then
-        local ok=pcall(fnWrite,"SD-Classic.dump.txt",table.concat(changer.lines,"\n"))
-        written=ok and true or false
-        changer.say(written and "releve ecrit dans SD-Classic.dump.txt"
+        written=pcall(fnWrite,"SD-Classic.dump.txt",text) and true or false
+        changer.say(written and "releve ecrit dans SD-Classic.dump.txt (dossier workspace de ton executeur)"
             or "writefile a refuse : le releve reste en console")
     end
+    -- Presse-papiers : la voie la plus courte. Pas de fichier à retrouver, pas de console à
+    -- faire défiler, il n'y a plus qu'à coller.
+    local copier=capability(function() return setclipboard end,
+        function() return toclipboard end,
+        function() return syn.write_clipboard end)
+    local copied=false
+    if copier then copied=pcall(copier,text) and true or false end
+    changer.say(copied and "releve copie dans le presse-papiers : colle-le directement"
+        or "setclipboard indisponible sur cet executeur")
     return string.format("%s  ·  %d near  ·  %s",table.concat(summary," "),#list,
-        written and "dump.txt written" or "console only")
+        copied and "copied to clipboard" or (written and "dump.txt written" or "console only"))
 end
 function changer.equip(name,quiet,base)
     -- Trace à chaque clic : un clic qui ne produit aucune ligne est un clic qui n'a pas
