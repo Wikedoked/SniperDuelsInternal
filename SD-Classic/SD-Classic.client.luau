@@ -1,11 +1,11 @@
--- SD Menu Classic | Roblox Studio | LocalScript dans StarterPlayer > StarterPlayerScripts
+-- SD Classic • ESP | Modèle ScreenGui dans StarterGui OU LocalScript dans StarterPlayerScripts
 -- L'aperçu reste vide tant qu'aucune image n'est fournie.
 -- Avec le modèle : sélectionner l'enfant Personnage et renseigner sa propriété Image.
 -- Avec le script seul : renseigner les deux constantes ci-dessous si souhaité.
 local IMAGE_PERSONNAGE = "" -- Exemple de format : "rbxassetid://123456789"
 local NOM_PERSONNAGE = ""
 local TOUCHE_MENU = Enum.KeyCode.Insert
-local ECHELLE_MAX = 2 -- 1200 x 960 au maximum, réduit si la fenêtre est plus petite.
+local ECHELLE_MAX = 1 -- Grille de 1200 × 960 pixels. Réduction proportionnelle sur les petits écrans.
 local IMAGE_LOGO = "" -- Facultatif. Vide = monogramme SD intégré.
 
 local Players = game:GetService("Players")
@@ -54,8 +54,10 @@ local function gradient(f,a,b,angle)
     return new("UIGradient",f,{Color=ColorSequence.new(a,b),Rotation=angle or 0})
 end
 local function label(p,name,value,x,y,w,h,size,col,bold,align,z)
+    local secondary=name=="SousTitre" or name=="Valeur" or name=="Rôle"
     return new("TextLabel",p,{Name=name,Text=value,Position=off(x,y),Size=off(w,h),
-        TextColor3=col,BackgroundTransparency=1,Font=bold and Enum.Font.BuilderSansBold or Enum.Font.BuilderSansMedium,
+        TextColor3=col,BackgroundTransparency=1,AutoLocalize=false,TextWrapped=false,
+        Font=bold and Enum.Font.BuilderSansBold or (secondary and Enum.Font.BuilderSans or Enum.Font.BuilderSansMedium),
         TextSize=round(size*1.6),TextXAlignment=align or Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,
         ZIndex=z or 5})
 end
@@ -146,14 +148,14 @@ local function createPixels(w,h,bytes)
 end
 -- Alternative native si les images modifiables sont indisponibles.
 local function strips(parent,w,h,data,mask,step)
-    local spanMax=w<=110 and 19 or 65
+    local spanMax=mask and (w<=44 and 24 or 44) or (w<=110 and 36 or 50)
     local piece=math.ceil(w/math.max(1,math.ceil(w/spanMax)))
     for y=0,h-1,step do
         for start=0,w-1,piece do
             local span=math.min(w-start,piece)
             local cols,alphas={},{}
             local visible=false
-            local count=math.min(19,span)
+            local count=math.clamp(span,2,19)
             for i=0,count-1 do
                 local t=i/(count-1)
                 local a=4*(y*w+start+round(t*(span-1)))
@@ -166,14 +168,15 @@ local function strips(parent,w,h,data,mask,step)
                 local band=frame(parent,"Bande",0,0,0,0,white)
                 band.Position=UDim2.fromScale(start/w,y/h)
                 band.Size=UDim2.new(span/w,0,math.min(h-y,step)/h,.15)
-                new("UIGradient",band,{Color=ColorSequence.new(cols),Transparency=NumberSequence.new(alphas)})
+                local props={Transparency=NumberSequence.new(alphas)}
+                if not mask then props.Color=ColorSequence.new(cols) end
+                new("UIGradient",band,props)
             end
         end
     end
 end
 local sprites={}
-local function texture(name)
-    if sprites[name] then return sprites[name] end
+local function pixels(name)
     local entry=rawAssets[name]
     local w,h,b=entry[1],entry[2],decode(entry[3])
     local palette=entry[4]
@@ -186,25 +189,51 @@ local function texture(name)
             buffer.writeu32(data,i*4,16777215+16777216*buffer.readu8(b,i))
         end
     end
-    local sprite=createPixels(w,h,data)
-    if not sprite then
-        local template=frame(nil,"Bandes",0,0,1,1,white,1)
-        strips(template,w,h,data,not palette,w>170 and 2 or 1)
-        sprite={template=template}
-    end
-    sprites[name]=sprite
-    rawAssets[name]=nil
-    return sprite
+    return data,w,h,palette
 end
+-- Un seul atlas pour les décors. Les panneaux, libellés, curseurs et boutons restent indépendants.
+local atlas
+local function prepareArt()
+    local W,H=512,512
+    local output=buffer.create(W*H*4)
+    local x,y,tallest=1,1,0
+    for _,name in ipairs({"Left","Right","BaseRing","Hover","Side","Tab","Logo","Profile",
+        "Icon1","Icon2","Icon3","Icon4","Icon5","Icon6","Enabled"}) do
+        local data,w,h=pixels(name)
+        if x+w>=W then x=1 y=y+tallest+2 tallest=0 end
+        assert(y+h<H,"Atlas SD trop petit")
+        for row=0,h-1 do
+            buffer.copy(output,((y+row)*W+x)*4,data,row*w*4,w*4)
+        end
+        sprites[name]={pos=V(x,y),size=V(w,h)}
+        x=x+w+2
+        tallest=math.max(tallest,h)
+    end
+    atlas=createPixels(W,H,output)
+    if atlas then
+        local probe=Instance.new("ImageLabel")
+        local ok=pcall(function() probe.ImageContent=atlas.content end)
+        probe:Destroy()
+        if not ok then atlas.image:Destroy() atlas=nil editableOK=false end
+    end
+end
+prepareArt()
 local function art(p,name,x,y,w,h,tint,z)
     if name=="Logo" and IMAGE_LOGO~="" then
         return new("ImageLabel",p,{Name=name,Image=IMAGE_LOGO,ScaleType=Enum.ScaleType.Fit,
             Size=off(w,h),Position=off(x,y),BackgroundTransparency=1,ZIndex=z or 3})
     end
-    local asset=texture(name)
-    if asset.content then
-        return new("ImageLabel",p,{Name=name,ImageContent=asset.content,Position=off(x,y),
+    local asset=sprites[name]
+    if atlas then
+        return new("ImageLabel",p,{Name=name,ImageContent=atlas.content,ImageRectOffset=asset.pos,
+            ImageRectSize=asset.size,Position=off(x,y),
             Size=off(w,h),BackgroundTransparency=1,ImageColor3=tint or white,ZIndex=z or 3})
+    end
+    if not asset.template then
+        local data,sw,sh,palette=pixels(name)
+        local source=frame(nil,"Bandes",0,0,1,1,white,1)
+        strips(source,sw,sh,data,not palette,sw>170 and 2 or 1)
+        asset.template=source
     end
     local copy=asset.template:Clone()
     copy.Name=name
@@ -237,12 +266,18 @@ local tabs={"Enemies","Teammates","Self"}
 local cats={"Combat","ESP","World"}
 local tab,section=1,2
 local function page() return pages[(tab-1)*3+section] end
-local template=script:FindFirstChild("Personnage")
-local old=pg:FindFirstChild("SD_Menu_V3")
-if old then old:Destroy() end
-local screen=new("ScreenGui",pg,{Name="SD_Menu_V3",ResetOnSpawn=false,DisplayOrder=12,
-    IgnoreGuiInset=false,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
-local canvas=frame(screen,"Canvas",0,0,1,1,white,1)
+local template=script and script:FindFirstChild("Personnage")
+local host=script and script.Parent
+local embedded=host and host:IsA("ScreenGui") and host.Name=="SD_Classic"
+local old=pg:FindFirstChild("SD_Classic")
+local screen=embedded and host or new("ScreenGui",nil,{Name="SD_Classic"})
+screen.ResetOnSpawn=false
+screen.DisplayOrder=12
+screen.IgnoreGuiInset=false
+screen.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+screen.AutoLocalize=false
+local studio=screen:FindFirstChild("ApercuStudio")
+local canvas=frame(nil,"Canvas",0,0,1,1,white,1)
 canvas.Size=empty
 local main=frame(canvas,"Menu",0,0,600,480,black)
 main.Active=true
@@ -264,15 +299,15 @@ local offset=V(0,0)
 local function adjust()
     local size=canvas.AbsoluteSize
     if size.X<=0 or size.Y<=0 then return end
-    local k=math.max(.02,math.min(ECHELLE_MAX,(size.X-12)/600,(size.Y-12)/480))
-    fit.Scale=k/2
-    local dx,dy=math.max(0,(size.X-600*k)/2),math.max(0,(size.Y-480*k)/2)
+    local k=math.max(.01,math.min(ECHELLE_MAX,(size.X-12)/1200,(size.Y-12)/960))
+    fit.Scale=k
+    local dx,dy=math.max(0,(size.X-1200*k)/2),math.max(0,(size.Y-960*k)/2)
     offset=V(math.clamp(offset.X,-dx,dx),math.clamp(offset.Y,-dy,dy))
     main.Position=UDim2.new(.5,round(offset.X),.5,round(offset.Y))
 end
 canvas:GetPropertyChangedSignal("AbsoluteSize"):Connect(adjust)
 adjust()
-local body=frame(main,"Interface",0,0,600,480,white,1)
+local body
 local currentPopup,drag,listen
 local paint
 local function dismiss()
@@ -454,6 +489,7 @@ local function drawPreview(parent,e,text,accent)
     slot.BackgroundTransparency=1
     slot.Position=off(cx-88,79)
     slot.Size=off(176,264)
+    slot.Visible=true
     slot.AnchorPoint=V(0,0)
     slot.ScaleType=Enum.ScaleType.Fit
     slot.ZIndex=3
@@ -621,7 +657,8 @@ paint=function()
     dismiss()
     drag=nil
     if hoverCache then hoverCache:Destroy() hoverCache=nil end
-    body:ClearAllChildren()
+    -- Préparer la page entière avant de remplacer la page courante.
+    local nextBody=frame(nil,"Interface",0,0,600,480,white,1)
     local state=page()
     local ui=state.ui
     local light=ui.on and not ui.dark
@@ -636,12 +673,12 @@ paint=function()
     local rail=light and rgb(250,246,250) or rgb(25,19,27)
     local top=light and rgb(250,247,252) or rgb(24,18,27)
     main.BackgroundColor3=bg
-    local bar=frame(body,"Barre",0,0,600,51,top)
+    local bar=frame(nextBody,"Barre",0,0,600,51,top)
     gradient(bar,top:Lerp(accent,.15),top)
-    local side=frame(body,"Navigation",0,51,111,429,rail)
+    local side=frame(nextBody,"Navigation",0,51,111,429,rail)
     gradient(side,top,rail,77)
-    line(body,0,51,600,51,edge,.6,3,.94)
-    line(body,111,54,111,478,edge,.6,3,.94)
+    line(nextBody,0,51,600,51,edge,.6,3,.94)
+    line(nextBody,111,54,111,478,edge,.6,3,.94)
     art(bar,"Logo",28,-2,54,54,nil,4)
     startPointer(hit(bar,"Déplacer",0,0,111,51),movePanel)
     startPointer(hit(bar,"DéplacerMenu",300,0,266,51),movePanel)
@@ -678,7 +715,7 @@ paint=function()
     label(side,"Rôle","Moderator",47,408,64,13,11,muted,false)
 
     local function panel(x,title,subtitle,symbol,config)
-        local box=corner(frame(body,title,x,54,234,421,pane,0,3),radius+2)
+        local box=corner(frame(nextBody,title,x,54,234,421,pane,0,3),radius+2)
         box.ClipsDescendants=true
         new("UIStroke",box,{Color=edge,Thickness=.7,Transparency=.95})
         local header=banner(box,x==117 and "Left" or "Right",0,0,234,38,color,accent)
@@ -838,15 +875,28 @@ paint=function()
         rows(a,117,scene,"world",refresh)
         refresh()
     end
+    nextBody.Parent=main
+    if body then body:Destroy() end
+    body=nextBody
 end
 screen.Destroying:Connect(function()
     currentRender=currentRender+1
     for _,c in ipairs(external) do c:Disconnect() end
     clearCache()
+    if atlas then atlas.image:Destroy() end
     for _,s in pairs(sprites) do
-        if s.image then s.image:Destroy() end
         if s.template then s.template:Destroy() end
     end
 end)
-script.Destroying:Connect(function() if screen.Parent then screen:Destroy() end end)
+if script and not embedded then
+    script.Destroying:Connect(function() if screen.Parent then screen:Destroy() end end)
+end
 paint()
+-- Le modèle reste visible dans Studio, même avant le lancement du LocalScript.
+canvas.Parent=screen
+if not embedded then screen.Parent=pg end
+adjust()
+if studio then studio:Destroy() end
+if old and old~=screen and old:FindFirstChild("Canvas") then old:Destroy() end
+local legacy=pg:FindFirstChild("SD_Menu_V3")
+if legacy and legacy:FindFirstChild("Canvas") then legacy:Destroy() end
