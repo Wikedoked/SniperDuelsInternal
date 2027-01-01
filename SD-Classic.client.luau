@@ -456,7 +456,9 @@ end
 local function placeRig(model,pivot,angle)
     -- Orientation imposée. Sans ça le clone gardait la direction qu'avait le personnage
     -- en jeu au moment du clonage, d'où un aperçu de travers.
-    model:PivotTo(CFrame.new(0,pivot.Position.Y,0)*CFrame.Angles(0,angle or rigAngle,0))
+    -- Le demi-tour est nécessaire : un CFrame identité regarde vers -Z, comme la caméra
+    -- posée en z=9, donc sans lui on voit le dos du personnage.
+    model:PivotTo(CFrame.new(0,pivot.Position.Y,0)*CFrame.Angles(0,math.pi+(angle or rigAngle),0))
 end
 -- Emplacement du personnage : personnage 3D du joueur local, ou image fixe si une image est fournie.
 local function previewSlot(parent,angle)
