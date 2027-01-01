@@ -628,11 +628,27 @@ local function stretchCamera(cam,factor)
     local p=cf.Position
     cam.CFrame=CFrame.new(p.X,p.Y,p.Z,r.X,u.X,f.X,r.Y,u.Y,f.Y,r.Z,u.Z,f.Z)
 end
-local function stepStretch()
+-- Le module de caméra du jeu relit cam.CFrame pour calculer la frame suivante. S'il trouve
+-- la matrice déformée que nous avons laissée, ses propres calculs partent de travers : la
+-- déformation vacille dès qu'on bouge, et saute franchement au saut. On lui rend donc une
+-- matrice propre en tout début de frame, et on réapplique la déformation tout à la fin.
+local function cleanCamera()
+    local cam=workspace.CurrentCamera
+    if not cam then return end
+    local cf=cam.CFrame
+    local look,up=cf.LookVector,cf.UpVector
+    if look.Magnitude<1e-4 or up.Magnitude<1e-4 then return end
+    local p=cf.Position
+    cam.CFrame=CFrame.lookAt(p,p+look.Unit,up.Unit)
+end
+local function stretchFactor()
     local m=pages[1].misc
-    if not m.on then return end
+    if not m.on then return 1 end
     -- Sous 100 l'image est tirée en largeur, au-dessus elle est resserrée. 100 ne touche à rien.
-    local factor=math.clamp(m.width,50,150)/100
+    return math.clamp(m.width,50,150)/100
+end
+local function stepStretch()
+    local factor=stretchFactor()
     if math.abs(factor-1)<.005 then return end
     local cam=workspace.CurrentCamera
     if cam then pcall(stretchCamera,cam,factor) end
@@ -1577,16 +1593,22 @@ local function stepEsp()
         end
     end
 end
-RunService:BindToRenderStep("SDEsp",Enum.RenderPriority.Last.Value,stepEsp)
+-- Tout début de frame : le module de caméra du jeu doit lire une matrice propre.
+RunService:BindToRenderStep("SDClean",Enum.RenderPriority.First.Value,cleanCamera)
 -- Après le script de caméra du jeu, sinon le champ de vision est réécrit chaque frame.
 RunService:BindToRenderStep("SDMisc",Enum.RenderPriority.Camera.Value+2,applyMisc)
--- Dernier à écrire le CFrame, juste avant l'ESP pour que les projections suivent.
-RunService:BindToRenderStep("SDStretch",Enum.RenderPriority.Camera.Value+3,stepStretch)
+-- Aussi tard que possible : en courant ou en sautant, le jeu réécrivait le CFrame après
+-- nous et la déformation retombait au neutre une frame sur deux.
+RunService:BindToRenderStep("SDStretch",Enum.RenderPriority.Last.Value-1,stepStretch)
+-- L'ESP projette juste après, donc avec la même matrice que celle qui sera rendue.
+RunService:BindToRenderStep("SDEsp",Enum.RenderPriority.Last.Value,stepEsp)
 applyMiscOnce()
 screen.Destroying:Connect(function()
     RunService:UnbindFromRenderStep("SDEsp")
     RunService:UnbindFromRenderStep("SDMisc")
     RunService:UnbindFromRenderStep("SDStretch")
+    RunService:UnbindFromRenderStep("SDClean")
+    cleanCamera()
     restoreLighting()
     restoreZoom()
     for p in pairs(espCache) do releaseEsp(p) end
