@@ -6,7 +6,7 @@ local IMAGE_PERSONNAGE = "" -- Exemple de format : "rbxassetid://123456789"
 local NOM_PERSONNAGE = ""
 local TOUCHE_MENU = Enum.KeyCode.Home
 local TOUCHE_SECONDAIRE = Enum.KeyCode.Insert
-local ECHELLE_MAX = 1 -- Grille de 1200 × 960 pixels. Réduction proportionnelle sur les petits écrans.
+local ECHELLE_MAX = 0.8 -- Grille de 1200 × 960 pixels. 0.8 = menu à 960 × 768 sur un grand écran, réduction proportionnelle en dessous.
 local IMAGE_LOGO = "" -- Facultatif. Vide = monogramme SD intégré.
 
 local Players = game:GetService("Players")
@@ -791,9 +791,10 @@ paint=function()
                 line(row,5,25.4,220,25.4,edge,.55,2,.952)
                 label(row,"Libellé",title,8,0,kind=="toggle" and 186 or 144,25,12,txtCol,false)
                 if kind=="toggle" then
-                    if value then
-                        art(row,"Enabled",197,3.5,18,18,light and color or txtCol,4)
-                    else oval(row,206,12.5,4,4,valueCol,4,.85) end
+                    local track=value and (disabled and color:Lerp(pane,.45) or color) or rgb(84,75,90)
+                    if value and not disabled then halo(row,209,12.75,10,color,2) end
+                    corner(frame(row,"Interrupteur",197,7.25,24,11,track,0,4),8)
+                    oval(row,209+(value and 6.5 or -6.5),12.75,9,9,disabled and muted or white,5)
                     if not disabled then row.Activated:Connect(function() change(not value) end) end
                 elseif kind=="color" then
                     halo(row,213,12,12,value,2)
