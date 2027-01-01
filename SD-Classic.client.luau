@@ -262,11 +262,11 @@ local function initial()
     }
 end
 local pages={}
-for i=1,9 do pages[i]=initial() end
+for i=1,3 do pages[i]=initial() end
 local tabs={"Enemies","Teammates","Self"}
-local cats={"Combat","ESP","World"}
-local tab,section=1,2
-local function page() return pages[(tab-1)*3+section] end
+local cats={"ESP"}
+local tab=1
+local function page() return pages[tab] end
 -- Dans un executeur, `script` est une table et non une Instance : on ne l'utilise que s'il est reel.
 local container=typeof(script)=="Instance" and script or nil
 local template=container and container:FindFirstChild("Personnage")
@@ -369,124 +369,6 @@ connect(UIS.InputBegan,function(input,processed)
     elseif currentPopup and code==Enum.KeyCode.Escape then dismiss() end
 end)
 
--- Paysage isolé dans le panneau World. Les modifications restent dans cette image.
-local worldTex
-local function landscape(parent,w)
-    local W,H=221,367
-    local pixels=buffer.create(W*H*4)
-    local function pack(c) return round(255*c.R)+round(255*c.G)*256+round(255*c.B)*65536+4278190080 end
-    local function span(x1,x2,y,col)
-        if y<0 or y>=H then return end
-        for x=math.max(0,round(x1)),math.min(W-1,round(x2)) do buffer.writeu32(pixels,4*(y*W+x),col) end
-    end
-    local sky,base=w.sky,w.sky:Lerp(w.horizon,.75)
-    local day=math.max(0,math.sin((w.hour-6)*.262))
-    local top=rgb(7,7,23):Lerp(sky,.22+day*.65)
-    local sx=round(W*(.22+.56*((w.hour+6)%12)/11))
-    local sy=round(160-87*math.abs(math.sin((w.hour-6)*.262)))
-    local water=sky:Lerp(w.horizon,w.reflections and .61 or .12)
-    local rand=Random.new(179)
-    local function rnd() return rand:NextNumber() end
-    local function point(x,y,c)
-        if x>=0 and x<W and y>=0 and y<H then buffer.writeu32(pixels,(y*W+x)*4,c) end
-    end
-    for y=0,H-1 do
-        local c
-        if y<126 then c=top:Lerp(sky,y/126)
-        elseif y<231 then c=sky:Lerp(base,(y-126)/105)
-        else c=water:Lerp(top,(y-231)/136) end
-        span(0,W-1,y,pack(c))
-    end
-    if w.stars then for _=1,w.count do
-        point(math.floor(W*rnd()),math.floor(143*rnd()),pack(white:Lerp(sky,.3+.6*day)))
-    end end
-    if w.sun then
-        local radius=w.size
-        for y=math.max(0,sy-radius*4),math.min(230,sy+radius*4) do
-            local dy=math.abs(y-sy)
-            local c=y<126 and top:Lerp(sky,y/126) or sky:Lerp(base,(y-126)/105)
-            for x=math.max(0,sx-radius*4),math.min(W-1,sx+radius*4) do
-                local d=math.sqrt((x-sx)^2+dy^2)/radius
-                if d<=1 then point(x,y,pack(white:Lerp(w.horizon,.14)))
-                elseif d<4 then point(x,y,pack(c:Lerp(w.horizon,.68*((4-d)/3)^2))) end
-            end
-        end
-    end
-    rand=Random.new(244)
-    if w.mountains then for k=0,3 do
-        local rock=sky:Lerp(rgb(15,9,29),.25+k*.218)
-        local prev
-        for j=0,28 do
-            local peak=162+22*k+16*math.sin(j*.37+k*2)+8*math.cos(j*.77+k)+rnd()*10
-            if prev then
-                for a=0,7 do
-                    local x=(j-1)*8+a
-                    local limit=round(prev+(peak-prev)*a/8)
-                    for y=limit,230 do
-                        point(x,y,pack(rock:Lerp(w.horizon,math.clamp((y-124)/107,0,1)*w.fog*.008)))
-                    end
-                end
-            end
-            prev=peak
-        end
-    end end
-    if w.reflections then
-        rand=Random.new(421)
-        for _=1,145 do
-            local v=rnd()
-            local x=sx+(rnd()-.5)*(22+75*v)
-            span(x,x+2+14*rnd(),231+round(v*130),pack(water:Lerp(top,v):Lerp(white,.51*(1-v))))
-        end
-    end
-    rand=Random.new(172)
-    if w.trees then
-        local coast={69,45,79,64,92,81,62,43,22,32,14,-15}
-        local ink=rgb(17,14,20)
-        for _,k in ipairs({-1,1}) do
-            for y=241,366 do
-                local t=(y-241)/13
-                local i=math.floor(t)+1
-                local edge=110+k*(coast[i]+(coast[i+1]-coast[i])*(t%1))
-                span(k<0 and 0 or edge,k<0 and edge or W-1,y,pack(top:Lerp(ink,.74)))
-            end
-            for i=0,12 do
-                local cx,baseY=110+k*(52+i*5),255+i*4
-                local height=(29+10*i)*(.6+rnd()*.65)
-                local tree=pack(top:Lerp(ink,.5+i*.039))
-                for j=0,9 do
-                    local y=round(baseY-height+height*.082*j)
-                    local r=height*(.046+.012*j)
-                    for n=0,round(height*.22) do
-                        local dx=r*n/(height*.22)
-                        span(cx-dx,cx+dx,y+n,tree)
-                    end
-                end
-                for y=baseY-5,baseY+12 do
-                    local x=cx-k*7+k*(y-baseY+5)*3
-                    span(k<0 and 0 or x,k<0 and x or W-1,y,tree)
-                end
-            end
-        end
-    end
-    if w.weather~="Clear" then
-        for _=1,230 do
-            local x,y=math.floor(W*rnd()),math.floor(H*rnd())
-            if w.weather=="Rain" then
-                for t=0,5 do point(x-math.floor(t/3),y+t,pack(sky:Lerp(white,.53))) end
-            else span(x,x+1,y,pack(white)) end
-        end
-    end
-    if worldTex then worldTex.image:WritePixelsBuffer(V(0,0),V(W,H),pixels)
-    else worldTex=createPixels(W,H,pixels) end
-    if worldTex then
-        new("ImageLabel",parent,{Name="Paysage",Position=off(7,46),Size=off(W,H),ImageContent=worldTex.content,
-            BackgroundTransparency=1,ZIndex=2})
-    else
-        local target=frame(parent,"Paysage",7,46,W,H,black,0,2)
-        strips(target,W,H,pixels,false,3)
-    end
-end
-
 -- Personnage 3D de l'aperçu : copie du personnage du joueur local, que l'on tourne en le faisant glisser.
 local rig,rigAngle,rigBusy=nil,0,false
 local function prepareRig(model)
@@ -514,7 +396,7 @@ local function buildRig()
             rigBusy=false
             if built and avatar then
                 rig=prepareRig(avatar)
-                if section==2 and main.Visible then paint() end
+                if main.Visible then paint() end
             end
         end)
     end
@@ -545,7 +427,7 @@ local function drawPreview(parent,e,text,accent)
             LightColor=white,LightDirection=Vector3.new(-1,-1.4,-2),Ambient=rgb(80,68,92),Active=true})
         local cam=new("Camera",view,{CameraType=Enum.CameraType.Scriptable,FieldOfView=40})
         local py=current.pivot.Position.Y
-        cam.CFrame=CFrame.new(0,py+.6,6.5)*CFrame.Angles(-math.rad(5),0,0)
+        cam.CFrame=CFrame.new(0,py+.3,9)*CFrame.Angles(-math.rad(4),0,0)
         view.CurrentCamera=cam
         local model=current.model:Clone()
         placeRig(model,current.pivot)
@@ -612,24 +494,6 @@ local function drawPreview(parent,e,text,accent)
 end
 
 local themes={None=violet,Orchid=rgb(166,122,255),Frost=rgb(94,199,255),Rose=rgb(255,89,140),Amber=rgb(255,166,64)}
-local options={
-    {"Enable Game Mode","mode","toggle",112},{"Use VSync","vsync","toggle",140},
-    {"Max FPS","fps","number",169,30,360,"%d FPS"},{"Graphics Quality","quality","list",199,{"Low","Medium","High","Ultra"}},
-    {"Reset Settings","reset","button",231},{"Master Volume","volume","number",262,0,100,"%d%%"},
-    {"Enable 3D Audio","spatial","toggle",290},{"Mute Background Music","mute","toggle",318},
-    {"Audio Output","output","list",348,{"Low","Default","Headphones","Speakers"}},
-    {"Move Forward","forward","bind",378},{"Move Backward","backward","bind",406},
-    {"Jump","jump","bind",434},{"Crouch","crouch","bind",462}
-}
-local visuals={
-    {"Change color theme","dark","mode",112},{"Primary Color","primary","color",139},
-    {"Enable Dark Mode","dark","toggle",167},{"UI Themes","theme","list",198,{"None","Orchid","Frost","Rose","Amber"}},
-    {"Enable Low Latency Mode","latency","toggle",230},{"Packet Rate","rate","number",257,0,250,"%d ms"},
-    {"Enable Network Diagnostics","network","toggle",285},{"Enable Debug Mode","debug","toggle",313},
-    {"Clear Cache","clear","button",341},{"Log Level","log","list",371,{"Error","Warning","Info","Debug"}},
-    {"Accent Color","accent","color",400},{"Rounded Corners","rounded","toggle",429},
-    {"Corner Radius","radius","number",457,0,12,"%d px"}
-}
 local overlays={
     {"Enable ESP","on","toggle",112},{"Box","box","toggle",141},{"Box Style","style","list",170,{"Full","Corners"}},
     {"ESP Color","color","color",199},{"Thickness","thickness","number",228,1,4,"%d px"},
@@ -638,14 +502,6 @@ local overlays={
     {"Glow","glow","toggle",431},{"Reset Settings","reset","button",460}
 }
 local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview Distance","meters","number",461,1,300,"%d m"}}
-local scene={
-    {"Time of Day","hour","number",112,0,23,"%02d:00"},{"Stars","stars","toggle",141},
-    {"Star Count","count","number",170,0,300,"%d"},{"Sun & Moon","sun","toggle",199},
-    {"Size","size","number",228,5,40,"%d px"},{"Sky Color","sky","color",257},{"Horizon Color","horizon","color",286},
-    {"Fog","fog","number",315,0,100,"%d%%"},{"Weather","weather","list",344,{"Clear","Rain","Snow"}},
-    {"Mountains","mountains","toggle",373},{"Pine Trees","trees","toggle",402},{"Reflections","reflections","toggle",431},
-    {"Reset Settings","reset","button",460}
-}
 
 local function popup(x,y,w,h)
     dismiss()
@@ -700,7 +556,6 @@ end
 local hoverCache
 local function clearCache()
     if hoverCache then hoverCache:Destroy() hoverCache=nil end
-    if worldTex then worldTex.image:Destroy() worldTex=nil end
 end
 local function underMouse(row,width,accent,radius,callback)
     row.MouseEnter:Connect(function()
@@ -775,16 +630,15 @@ paint=function()
     end
     for i,name in ipairs(cats) do
         local b=hit(side,name,6,3.5+32*(i-1),99,29)
-        local selected=section==i
+        local selected=true
         if selected then
             banner(b,"Side",0,0,99,29,color,accent)
             corner(frame(b,"Actif",0,2.5,1.5,24,color,0,4),1)
         end
-        icon(b,i,19,14.5,selected and color:Lerp(white,.2) or muted)
+        icon(b,2,19,14.5,selected and color:Lerp(white,.2) or muted)
         local txt=label(b,"Titre",name,35,0,64,29,12,selected and white or muted,selected)
         b.MouseEnter:Connect(function() if not selected then txt.TextColor3=color end end)
         b.MouseLeave:Connect(function() if not selected then txt.TextColor3=muted end end)
-        b.Activated:Connect(function() section=i listen=nil paint() end)
     end
     art(side,"Profile",5,389,42,38,nil,4)
     label(side,"Profil","oni",47,395,61,14,12,fg,true)
@@ -917,41 +771,16 @@ paint=function()
             if not disabled then underMouse(row,225,color,radius,onHover) end
         end
     end
-    if section==1 then
-        local a=panel(117,"Game Settings","Configure general game settings",4,state.game)
-        local b=panel(360,"Visual Customization","Customize UI colors",5,ui)
-        rows(a,117,options,"game")
-        rows(b,360,visuals,"ui")
-    elseif section==2 then
-        local a=panel(117,"ESP Settings","Configure player visuals",2,state.esp)
-        local b=panel(360,"ESP Preview","",6)
-        local stage=frame(b,"Aperçu",0,0,234,421,white,1,1)
-        local function refresh()
-            stage:ClearAllChildren()
-            drawPreview(stage,state.esp,fg,color)
-        end
-        rows(a,117,overlays,"esp",refresh)
-        rows(b,360,preview,"esp",refresh)
-        refresh()
-    else
-        local a=panel(117,"World Settings","Customize the landscape",3,state.world)
-        local b=panel(360,"World Preview","Mountain lake",3)
-        local stage=frame(b,"Aperçu",0,0,234,421,white,1,1)
-        local queued=false
-        local function refresh()
-            if queued then return end
-            queued=true
-            task.delay(.045,function()
-                queued=false
-                if currentRender==rev and stage.Parent then
-                    stage:ClearAllChildren()
-                    landscape(stage,state.world.on and state.world or initial().world)
-                end
-            end)
-        end
-        rows(a,117,scene,"world",refresh)
-        refresh()
+    local a=panel(117,"ESP Settings","Configure player visuals",2,state.esp)
+    local b=panel(360,"ESP Preview","",6)
+    local stage=frame(b,"Aperçu",0,0,234,421,white,1,1)
+    local function refresh()
+        stage:ClearAllChildren()
+        drawPreview(stage,state.esp,fg,color)
     end
+    rows(a,117,overlays,"esp",refresh)
+    rows(b,360,preview,"esp",refresh)
+    refresh()
     nextBody.Parent=main
     if body then body:Destroy() end
     body=nextBody
@@ -972,7 +801,7 @@ end
 -- Après une réapparition, l'aperçu reprend le nouveau personnage.
 connect(Players.LocalPlayer.CharacterAdded,function()
     rig=nil
-    if section==2 and main.Visible then paint() end
+    if main.Visible then paint() end
 end)
 paint()
 -- Le modèle reste visible dans Studio, même avant le lancement du LocalScript.
