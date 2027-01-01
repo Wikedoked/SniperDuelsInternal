@@ -108,6 +108,7 @@ local function packaged()
     Icon4 = {44, 44, [[/wCNAAEPD6YAAw/IyA+kAAUPyP//yA+iAAEPyIH/AcgPoAAJD8j//9bU///ID5kAATRxgHMLcsn//9YYFtT//8lyjnMBcjWEAAEX+IT/BdYYAAAW1JL/AfgZgwABGPiE/wXUFgAAFdKS/wH5GoQAATdygXMJy///1BYV0v//y49zAXI4iwAJEMr//9TS///KEKAAARDKgf8ByhCiAAUQyv//yhCkAAMQysoQiAABDw+ZAAEQEIgAAw/IyA+kAAUPyP//yA+iAAEPyIH/AcgPoAAJD8j//9bU///ID4sAATRxjnMLcsn//9YYFtT//8lygHMBcjWEAAEX+JL/BdYYAAAW1IT/AfgZgwABGPiS/wXUFgAAFdKE/wH5GoQAATdyj3MJy///1BYV0v//y4FzAXI4mQAJEMr//9TS///KEKAAARDKgf8ByhCiAAUQyv//yhCaAAEPD4UAAxDKyhCaAAMPyMgPhQABEBCaAAUPyP//yA+iAAEPyIH/AcgPoAAJD8j//9bU///ID5YAATRxg3MLcsn//9YYFtT//8lyi3MBcjWEAAEX+If/BdYYAAAW1I//AfgZgwABGPiH/wXUFgAAFdKP/wH5GoQAATdyhHMJy///1BYV0v//y4xzAXI4jgAJEMr//9TS///KEKAAARDKgf8ByhCiAAUQyv//yhCkAAMQysoQpgABEBD/AJgA]], false, true},
     Icon5 = {44, 44, [[/wCkAAQVl+fDHZEACRVQfZyusqeKXh+FAAEy5ID/AJ+OAAMUccn+hv8Cy2EFgQABMu+B/wCkjAACGJP2i/8F2D4AAB/ngv8AQ4oAAgJw8oX/Ae78hP8DyQMQ1YL/AJuKAAEXv4X/BOQ4ABa2gv8D3RcGvoL/AbgGiQABK9+G/wBRgAABDvOA/wPrJgGigv8BwwmJAAEu7If/ACGBAAbQ///1OQCCgv8B0hGJAAEc5YH/AuKt2oH/AFuAAAYV9v/8TwBhgv8B3xuJAAEExYH/BLEIAAOZgP8K7U4FKsb//2kARfqB/wHqJ4oAAHWC/wAggAABC/iF/wOFAC3wgf8B8zWKAAEW8oL/AAuBAADuhP8DoQEa4oH/AflGgAABDjWGAACIg/8AZYAAAEiE/wO5BQ3Pgf8B/ViAAAIOxp6FAAEJ7YP/BPmBRHTyg/8Dzg0EtoL/AG2AAAMNxP/chQAAVo7/A98ZAJmC/wCEgAABDMOA/wAShAAAp43/A+0oAHiC/wWaAQAADMKB/wA4hAAA6YL/APyG/wT2OwBY/oH/Ba4DAAALwIL/AFeDAAAcgf8ExyQDVvWD/wTmSwA9+IH/BcAIAAAKv4P/AGWDAABAgP8B/h2AAAB/gf8F/pIMAAHQgf8F0A8AAAq9hP8AZIMAAFaA/wDygQAAVoD/AfpXgQAJKev//90ZAAAJvIX/AFCDAABegf8AQIAAAKOA/w5nAABhaQAANfLpJAAACbuG/wAkgwAAVoH/A+1uSp+A/w7GAACM//5hAABCMgAACLiG/wDYhAAAP4j/Al0APoD/AfxUgQABCLiH/wBkhAAAGIf/A/0UAJaB/wXyBwAACLaH/wGqAYUAAOKG/wPJAADEgf8AloAABZj0waq444H/Aut4BIYAAJyG/wNxAAbygP8GyQ0AAER7DIEABBo8RS8EiAAARIX/DOYNAFr///CGCQAAMVqTAAEB1oP/B/xJAABmaUAHgAACStAClAAAV4P/AGqFAAMfof6mlQABAb6C/wAVggAGGFqv+///npYAASDugf8F25ucqcHlg/8AvZcAAUT5jP8B9AiXAAFP+Iz/AEWYAAE75ov/AGOZAAIWpv6J/wA9mwACOrT9hv8BuQGdAAMfc7frgf8C7osKogAEEiozJgT/AJQA]], false, true},
     Icon6 = {44, 44, [[/wD/ALYAhIyJAISMjwCE/4kAhP+NAACMhf+JAIX/AIyLAAOM//9DgiSJAIIkA0P//4yLAAOM//8kkwADJP//jIsAA4z//ySTAAMk//+MiwADjP//JJMAAyT//4yLAAOM//8kkwADJP//jIsAA4z//ySTAAMk//+MmQABIyOlAAWK7P//7IqiAAC/g/8Av6AAAIqF/wCKnwAA7IX/AOyeAAAjh/8AI50AACOH/wAjngAA7IX/AOyfAACKhf8AiqAAAL+D/wC/ogAFiuz//+uKpQABIyOZAAOM//8kkwADJP//jIsAA4z//ySTAAMk//+MiwADjP//JJMAAyT//4yLAAOM//8kkwADJP//jIsAA4z//ySTAAMk//+MiwADjP//Q4IkiQCCJAND//+MiwAAjIX/iQCF/wCMjQCE/4kAhP+PAISMiQCEjP8A/wC2AA==]], false, true},
+    Icon7 = {44, 44, [[6AABAQGBAAABngABAQGEAIABmQAAAYAAAQEBhQCCAQIAAAGWAAEBAYAAACKALAItIgCAAYEAAAGPAAEBAYQAAgFa/YH+Af1WgQEBAACBAZUAAgEAuIP+ArMBAYEAgwGJAAEBAYAAAQECgQABE/mD/gH3DoEAAAKEAYcAAQEBgAAHEsbjZwUAAF+F/glYAAAEZeLDEAAAgQGGAIABAgATzYD+A9ZVceSF/gPjclXVgP4CyA8AgQGEAIEBAgATzZX+AccPggGDAIEBAQfMl/4BxQSCAYEAggEBFfeJ/gHt94n+AfQNgQGCAIIBAQB7if4Bw9KJ/gFvAIEBggCDAQEFyYj+AZamiP4CwQIAgwEBAACFAQEs+Yf+AWNxh/4B9yWEAYAAhQEBKfyG/gL9HyuH/gH9LosBBAABGVfAh/4DuQEBxof+AsNaHIQBAACAAQMChdb9iP4F8y0BATX2iP4D/deFAoABgAACAQEgiv4B3jqBAQFA4Yr+AB6AAYAAAgEBI4f+A/rBZQmDAQMLaMP6h/4AIYABgAACAQEjhf4Cw1sOiQECDl3Hhf4CIAEBgQACAQAjhv4E/d2aQgKEAQJGneCH/gAggAGCAAAiiv4CxSUAgAEBKsiK/gAggAGAAAQBAAe2+on+BegiAAEo7In+Avq0BoABgACBAQMSU5blh/4DuQABxYf+A+OSTw+CAYAAhAEAPIf+Av0sOof+Af05hQGAAIQBARr2h/4BdYWH/gHwFIQBggCDAQCviP4BqLeI/gCkgwGDAIABAgAAWon+Ac7dif4AT4IBgwCAAQIABeqJ/gHs+on+AOKBAYUAgQEAv5f+AKiBAYQAggEBDL6V/gGrBoEBhwAEAQEACrmA/gPTTVHLhf4Dw0tS2ID+AakFggGHAIEBBwiv4WQEAAA5hf4HJQEBBmzknwWCAYkACwEAAQAAAQEAAQED5IP+AM6AAYEAgwGJAAIBAAGCAIABAJOD/gB7gQGAAIIBjQAAAYEAgAECKsXOgM8BvxuBAYEAAQEBlACAAYUAgQGaAIABAgAAAYEAggGBAAABmAAAAYIAgAHmAA==]], false, true},
     BaseRing = {324, 36, [[/wD/AP8A/wD/AP8A/wD/AP8A/wDiADEGDxghKjM9Rk5VW2Job3V8gomPlpyjqbC1ub3BxMjM0NTY3ODk5+vv8/T29/j6+/z9/ov/Mf79/Pr5+Pb19PPv6+jk4NzY1NDMycXBvbm2sKmjnJaPiYJ8dW9oYltVTkY9MyohGA8G/wC1ABUBER8rN0NQXGh1gY6aprO/zNbf6PL7jP9X/fbw6uPc1s/Jwry2sq+rp6OgnJiUkIyIhYF9eXh2dXRzcXBvbmxramhnZmRkZmdoamtsbm9wcnN0dnd4eX2BhIiMkJSYm5+jp6uusra8wsnQ1tzj6vD2/Yz/Ffvy6N/WzMCzp5qOgnVoXFBDNysfEQH/AI0ADgkdMENWZXWFlKS0xNPj84f/GPfr3tLGua2glo2EenFoXlVMQjkwJx4UDAbbABgGDBQeJzA5QkxVXmhxeoSNlqCsucXS3ur3h/8O8+PTxLSklIR1ZVZDMB0J8gALCiI6Ump9kaS4zN/zhP8Q9+jYyLiomIl5aVpKPC8jFwv/AI8AEAsXIy88SlppeYmZqLjI2Oj3hP8L8t/LuKSQfWpSOiIK2wAIHTtYcYmhutLqg/8M8NzItaGNemZSPywYBv8AswAMBhgsP1Jmeo6htcjc8IP/COrSuqKJcVg7HcgABx0/XHqYttTygf8K/OTLs5uDalI6Igv/AM8ACgsiOlJqgpqzy+P8gf8H8tS2mHpcPx23AAYEKU1ymLzigf8I89W3mnxeQCIF/wDlAAgFIkBefJq41fOB/wbivZhyTikEqgAEK1qJuOeA/wf817KMaEIfAf8A9wAHAR9CaIyy1vyA/wTmuIhaK6AAAy5sqduA/wXnuIlbNhH/AP8AhQAFETZbibjngP8D26lsLpcACj6Avvv//8qVZjcJ/wD/AJEACgk3ZpXK///7voA+kAAHQJbs//O1eDr/AP8AnQAHOni18//slkCLAAVi6P/kjjj/AP8ApQAFOI7k/+hihwAEJMv/pzX/AP8AqwAENaf/yySFAAKv4z7/AP8ArwACPuOvhQACr+M+/wD/AK8AAj7jr4UABCTL/6c1/wD/AKsABDWn/8skhwAFYuj/5I44/wD/AKUABTiO5P/oYosAB0CW7P/ztXg6/wD/AJ0ABzp4tfP/7JZAkAAKPoC++///ypVmNwn/AP8AkQAKCTdmlcr///u+gD6XAAMubKnbgP8F57iJWzYR/wD/AIUABRE2W4m454D/A9upbC6gAAQrWoi45oD/B/zWsoxoQh8B/wD3AAcBH0JojLLX/ID/BOe4iVorqgAGBClOcpi94oH/CPPWuJp8XkAiBf8A5QAIBSJAXnyZt9Xzgf8G4ryYck0pBLcABx0/XHqYttTygf8K/OPLs5qCalI6Igv/AM8ACgsiOlJqg5uzy+T8gf8H8tS2mHpcPx3IAAgdO1hxiaK60uqD/wzw3Mi1oY56ZlI/LBgG/wCzAAwGGCs/UmZ6jaG1yNzwg/8I6tK6oYlxWDsd2wALCiI6Ump9kKS4y9/yhP8Q9+jYyLiomYl5aVpKPC8jFwv/AI8AEAsXIy88SlppeYmYqLjI2Oj3hP8L89/MuKSRfWpSOiIK8gAOCR0wQ1ZldYSUpLTE0+Pzh/8Y9+re0sW5rKCWjYR6cWheVUxCOTAnHhQMBtsAGAYMFB4nMDlCTFVeaHF6hI2WoK25xtLe6/eH/w7z49TEtKSUhXVlVkMwHQn/AI0AFQERHys3Q1BcaHWCjpqns8DM1t/o8vuM/1f99vDq49zW0MnCvLayrquno5+bl5SQjIiEgHx4d3Z0c3JxcG5tbGtqaGdmZGRmZ2hqa2xtbnBxcnN0dnd4fICEiIyQk5ebn6Onqq6ytrzCydDW3OPq8Pb9jP8V+/Lo39bMv7Ommo6BdWhcUEM3Kx8RAf8AtQAxBg8YISozPUZOVVtiaG91fIKJj5aco6mwtrm9wcXJzNDU2Nzg5Ojs8PP09vf4+vv8/f6L/zH+/fz7+vj39vTz8Ozo5ODc2NTQzcnFwb25trCpo5yWj4mCfHVvaGJbVU5GPTMqIRgPBv8A/wD/AP8A/wD/AP8A/wD/AP8A4gA=]], false, true},
     Enabled = {36, 36, [[1QCBAZkAgQGBAoEBkwAFAQECAgMDgQQFAwMCAgEBkAAEAQIDAwSABQEGBoAFBAQDAwIBjgAGAQIDBAUGB4MIBgcGBQQDAgGMAAgBAwQFBggJCguBDAgLCgkIBgUEAwGKABcBAwQFBwgLDA0PDxAQDw8NDAsIBwUEAwGIAAoBAgQFBwkMDQ8RE4EUChMRDw0MCQcFBAIBhgALAQIDBQcJDA4QExUXgBkMGBcVExAODAkHBQMCAYUAGwEDBAYIDA4RFBcaHB4eHx4cGhcUEQ4MCAYEAwGEAB0BAgMFCAsNEBQYGx8gIiMjIiAfGxgUEA0LCAUDAgGDAB0BAgQGCQwPExcbHyImWYaGWSYiHxsXEw8MCQYEAgGDAAwBAwUHCg0RFRofIjK3gf8MtzIiHxoVEQ0KBwUDAYMACwEDBQgLDxMXHCAmt4P/C7cmIBwXEw8LCAUDAYIACwECBAUIDA8UGB4iWYX/C1kiHhkUDwwIBQQCAYEACwECBAYIDBAUGR8jhoX/C4YjHhkUEAwIBgQCAYEACwECBAYIDBAUGR4jhoX/C4YjHxkUEAwIBgQCAYEACwECBAUIDA8UGR4iWYX/C1kiHhgUDwwIBQQCAYIACwEDBQgLDxMXHCAmt4P/C7cmIBwXEw8LCAUDAYMADAEDBQcKDREVGh8iMreB/wy3MiIfGhURDQoHBQMBgwAdAQIEBgkMDxMXGx8iJlmGhlkmIh8bFxMPDAkGBAIBgwAdAQIDBQgLDRAUGBsfICIjIyIgHxsYFBANCwgFAwIBhAAbAQMEBggMDhEUFxocHh8eHhwaFxQRDgwIBgQDAYUADAECAwUHCQwOEBMVFxiAGQsXFRMQDgwJBwUDAgGGAAoBAgQFBwkMDQ8RE4EUChMRDw0MCQcFBAIBiAAXAQMEBQcICwwNDw8QEA8PDQwLCAcFBAMBigAIAQMEBQYICQoLgQwICwoJCAYFBAMBjAAGAQIDBAUGB4MIBgcGBQQDAgGOAAQBAgMDBIAFAQYGgAUEBAMDAgGQAAUBAQICAwOBBAUDAwICAQGTAIEBgQKBAZkAgQHVAA==]], false, true},
     Hover = {275, 31, [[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]], false, true},
@@ -224,7 +225,7 @@ local function prepareArt()
     local output=buffer.create(W*H*4)
     local x,y,tallest=1,1,0
     for _,name in ipairs({"Left","Right","BaseRing","Hover","Side","Tab","Logo","Profile",
-        "Icon1","Icon2","Icon3","Icon4","Icon5","Icon6","Enabled"}) do
+        "Icon1","Icon2","Icon3","Icon4","Icon5","Icon6","Icon7","Enabled"}) do
         local data,w,h=pixels(name)
         if x+w>=W then x=1 y=y+tallest+2 tallest=0 end
         assert(y+h<H,"Atlas SD trop petit")
@@ -284,14 +285,18 @@ local function initial()
         esp={on=true,box=true,style="Full",color=violet,thickness=1,name=true,hp=true,distance=true,
             skeleton=false,tracer=false,fill=false,glow=false,health=84,meters=25},
         world={on=true,hour=19,stars=true,count=115,sun=true,size=20,sky=rgb(117,71,204),
-            horizon=rgb(255,145,189),fog=18,weather="Clear",mountains=true,trees=true,reflections=true}
+            horizon=rgb(255,145,189),fog=18,weather="Clear",mountains=true,trees=true,reflections=true},
+        -- quality, fps et zoom à 0 veulent dire « ne touche à rien », pas « zéro ».
+        misc={on=false,fov=70,zoom=0,firstperson=false,quality=0,fps=0,
+            fullbright=false,nofog=false,ambient=128}
     }
 end
-local cats={"COMBAT","ESP","CHANGER","CONFIG"}
+local cats={"COMBAT","ESP","CHANGER","CONFIG","MISC"}
 local pages={}
 for i=1,3*#cats do pages[i]=initial() end
--- L'apparence du menu et sa configuration sont communes aux trois profils.
+-- L'apparence du menu, sa configuration et les réglages client sont communs aux trois profils.
 for i=2,#pages do pages[i].ui=pages[1].ui end
+for i=2,#pages do pages[i].misc=pages[1].misc end
 for i=1,#pages do pages[i].config=menu end
 local tabs={"Enemies","Teammates","Self"}
 local tab,section=1,2
@@ -581,6 +586,100 @@ local overlays={
     {"Chams","glow","toggle",431},{"Reset Settings","reset","button",460}
 }
 local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview Distance","meters","number",461,1,300,"%d m"}}
+-- MISC : réglages client. Roblox n'expose aucune API pour changer la résolution de la
+-- fenêtre ; ce qui élargit la vue est le champ de vision, ce qui change la netteté est la
+-- qualité graphique. Les deux sont ici.
+local miscOptions={
+    {"Field of View","fov","number",112,30,120,"%d"},
+    {"Camera Distance","zoom","number",141,0,128,"%d"},
+    {"Force First Person","firstperson","toggle",170},
+    {"Graphics Quality","quality","number",199,0,21,"%d"},
+    {"FPS Cap","fps","number",228,0,360,"%d"},
+    {"Fullbright","fullbright","toggle",257},
+    {"Remove Fog","nofog","toggle",286},
+    {"Ambient Level","ambient","number",315,0,255,"%d"},
+    {"Reset Settings","reset","button",344}
+}
+local Lighting=game:GetService("Lighting")
+-- Valeurs d'origine capturées au premier usage, pour pouvoir tout rendre au jeu.
+local lightBackup,zoomBackup
+local function miscData() return pages[1].misc end
+local function restoreLighting()
+    if not lightBackup then return end
+    Lighting.Brightness=lightBackup.brightness
+    Lighting.Ambient=lightBackup.ambient
+    Lighting.OutdoorAmbient=lightBackup.outdoor
+    Lighting.FogEnd=lightBackup.fogEnd
+    Lighting.GlobalShadows=lightBackup.shadows
+end
+local function restoreZoom()
+    if not zoomBackup then return end
+    local me=Players.LocalPlayer
+    me.CameraMinZoomDistance=zoomBackup.min
+    me.CameraMaxZoomDistance=zoomBackup.max
+end
+-- Appliqué en continu : le jeu réécrit le champ de vision et la lumière quand il veut.
+local function applyMisc()
+    local m=miscData()
+    if not m.on then
+        restoreLighting()
+        restoreZoom()
+        return
+    end
+    if not lightBackup then
+        lightBackup={brightness=Lighting.Brightness,ambient=Lighting.Ambient,
+            outdoor=Lighting.OutdoorAmbient,fogEnd=Lighting.FogEnd,shadows=Lighting.GlobalShadows}
+    end
+    local cam=workspace.CurrentCamera
+    if cam and m.fov>0 and math.abs(cam.FieldOfView-m.fov)>.05 then cam.FieldOfView=m.fov end
+    local me=Players.LocalPlayer
+    if m.firstperson or m.zoom>0 then
+        if not zoomBackup then
+            zoomBackup={min=me.CameraMinZoomDistance,max=me.CameraMaxZoomDistance}
+        end
+        local low=m.firstperson and .5 or .5
+        local high=m.firstperson and .5 or m.zoom
+        if me.CameraMinZoomDistance~=low then me.CameraMinZoomDistance=low end
+        if me.CameraMaxZoomDistance~=high then me.CameraMaxZoomDistance=high end
+    else
+        restoreZoom()
+    end
+    if m.fullbright then
+        local level=rgb(m.ambient,m.ambient,m.ambient)
+        if Lighting.Brightness~=3 then Lighting.Brightness=3 end
+        if Lighting.GlobalShadows then Lighting.GlobalShadows=false end
+        if Lighting.Ambient~=level then Lighting.Ambient=level end
+        if Lighting.OutdoorAmbient~=level then Lighting.OutdoorAmbient=level end
+    elseif lightBackup then
+        if Lighting.Brightness~=lightBackup.brightness then Lighting.Brightness=lightBackup.brightness end
+        if Lighting.GlobalShadows~=lightBackup.shadows then Lighting.GlobalShadows=lightBackup.shadows end
+        if Lighting.Ambient~=lightBackup.ambient then Lighting.Ambient=lightBackup.ambient end
+        if Lighting.OutdoorAmbient~=lightBackup.outdoor then Lighting.OutdoorAmbient=lightBackup.outdoor end
+    end
+    if m.nofog then
+        if Lighting.FogEnd<100000 then Lighting.FogEnd=100000 end
+    elseif lightBackup and Lighting.FogEnd>=100000 then
+        Lighting.FogEnd=lightBackup.fogEnd
+    end
+end
+-- Appliqué une fois par changement : ces deux-là ne se réécrivent pas tout seuls, et
+-- settings() n'existe pas dans un LocalScript ordinaire, d'où les pcall.
+local miscQualityApplied,miscFpsApplied
+local function applyMiscOnce()
+    local m=miscData()
+    if not m.on then return end
+    if m.quality>0 and m.quality~=miscQualityApplied then
+        local items=Enum.QualityLevel:GetEnumItems()
+        local target=items[math.clamp(m.quality+1,1,#items)]
+        if pcall(function() settings().Rendering.QualityLevel=target end) then
+            miscQualityApplied=m.quality
+        end
+    end
+    if m.fps>0 and m.fps~=miscFpsApplied then
+        local cap=capability(function() return setfpscap end)
+        if cap and pcall(cap,m.fps) then miscFpsApplied=m.fps end
+    end
+end
 -- COMBAT : réglages affichés seulement, ils n'agissent pas sur le jeu.
 local combat={
     {"Master Volume","volume","number",112,0,100,"%d%%"},{"Max FPS","fps","number",141,30,240,"%d FPS"},
@@ -773,7 +872,7 @@ paint=function()
             banner(b,"Side",0,0,99,29,color,accent)
             corner(frame(b,"Actif",0,2.5,1.5,24,color,0,4),1)
         end
-        icon(b,({1,2,5,4})[i],19,14.5,selected and color:Lerp(white,.2) or muted)
+        icon(b,({1,2,5,4,7})[i],19,14.5,selected and color:Lerp(white,.2) or muted)
         local txt=label(b,"Titre",name,35,0,64,29,12,selected and white or muted,selected)
         b.MouseEnter:Connect(function() if not selected then txt.TextColor3=color end end)
         b.MouseLeave:Connect(function() if not selected then txt.TextColor3=muted end end)
@@ -806,7 +905,7 @@ paint=function()
     end
     local function rows(box,x,items,key,previewChange,shared)
         local data=shared or state[key]
-        local cold=(key=="game" or key=="world" or key=="ui") and not data.on
+        local cold=(key=="game" or key=="world" or key=="ui" or key=="misc") and not data.on
         for _,info in ipairs(items) do
             local title,field,kind,cy=info[1],info[2],info[3],info[4]
             local disabled=cold or (info[8] and not info[8](data)) or false
@@ -835,7 +934,13 @@ paint=function()
                 if not disabled then row.Activated:Connect(function()
                     if kind=="mode" then change(not value)
                     elseif field=="reset" then
-                        if shared then
+                        if key=="misc" then
+                            -- Table partagée par les trois profils : remise à zéro sur place.
+                            local fresh=initial().misc
+                            for k in pairs(data) do data[k]=nil end
+                            for k,v in pairs(fresh) do data[k]=v end
+                            applyMisc() applyMiscOnce()
+                        elseif shared then
                             for k,v in pairs(defaultAim()) do shared[k]=v end
                         elseif key=="config" then
                             menu.key="Home" menu.size=80 ECHELLE_MAX=.8 adjust()
@@ -957,7 +1062,7 @@ paint=function()
         label(b,"Nom","Interface  ·  "..((ui.on and not ui.dark) and "Light" or "Dark"),14,120,206,18,12,muted,false)
         label(b,"Nom","Theme  ·  "..tostring(ui.theme),14,148,206,18,12,muted,false)
         label(b,"Nom","Corners  ·  "..(ui.rounded and (tostring(ui.radius).." px") or "Square"),14,176,206,18,12,muted,false)
-    else
+    elseif section==4 then
         local a=panel(117,"CONFIG","Menu settings",4)
         rows(a,117,settings,"config",function()
             ECHELLE_MAX=menu.size/100
@@ -1018,6 +1123,31 @@ paint=function()
             presetSave(presetSelected) paint()
         end)
         label(b,"Valeur",presetSelected and ("Selected  ·  "..presetSelected) or "No selection",8,404,218,16,11,muted,false,center)
+    else
+        local m=state.misc
+        local a=panel(117,"MISC","Client tweaks",7,m)
+        rows(a,117,miscOptions,"misc",function()
+            applyMisc()
+            applyMiscOnce()
+        end,m)
+        local b=panel(360,"CLIENT","Applied values",7)
+        local cam=workspace.CurrentCamera
+        local function readout(y,name,value)
+            label(b,"Nom",name,14,y,120,18,12,fg,false)
+            label(b,"Valeur",value,100,y,120,18,12,muted,false,right)
+        end
+        readout(48,"Viewport",cam and (round(cam.ViewportSize.X).." x "..round(cam.ViewportSize.Y)) or "unknown")
+        readout(76,"Field of view",m.on and (m.fov.." deg") or "game default")
+        readout(104,"Camera distance",(m.on and m.firstperson) and "first person"
+            or ((m.on and m.zoom>0) and (m.zoom.." studs") or "game default"))
+        readout(132,"Graphics quality",(m.on and m.quality>0) and ("level "..m.quality) or "automatic")
+        readout(160,"FPS cap",(m.on and m.fps>0) and (m.fps.." fps") or "unchanged")
+        readout(188,"Fullbright",(m.on and m.fullbright) and ("on  ·  "..m.ambient) or "off")
+        readout(216,"Fog",(m.on and m.nofog) and "removed" or "game default")
+        local note=label(b,"Valeur","Roblox gives a client script no way to set the window resolution. Field of view widens what you see, graphics quality changes how sharp it is.",14,250,206,96,11,muted,false)
+        note.TextWrapped=true
+        local warn=label(b,"Valeur","FPS cap needs an executor that provides setfpscap. Graphics quality needs access to settings().",14,348,206,72,11,muted,false)
+        warn.TextWrapped=true
     end
     nextBody.Parent=main
     if body then body:Destroy() end
@@ -1375,8 +1505,14 @@ local function stepEsp()
     end
 end
 RunService:BindToRenderStep("SDEsp",Enum.RenderPriority.Last.Value,stepEsp)
+-- Après le script de caméra du jeu, sinon le champ de vision est réécrit chaque frame.
+RunService:BindToRenderStep("SDMisc",Enum.RenderPriority.Camera.Value+2,applyMisc)
+applyMiscOnce()
 screen.Destroying:Connect(function()
     RunService:UnbindFromRenderStep("SDEsp")
+    RunService:UnbindFromRenderStep("SDMisc")
+    restoreLighting()
+    restoreZoom()
     for p in pairs(espCache) do releaseEsp(p) end
 end)
 screen.Destroying:Connect(function()
@@ -1432,11 +1568,13 @@ local function restoreInto(target,source)
     end
 end
 local function captureConfig()
-    local data={aim=packValue(aim),menu=packValue(menu),ui=packValue(pages[1].ui),pages={}}
+    local data={aim=packValue(aim),menu=packValue(menu),ui=packValue(pages[1].ui),
+        misc=packValue(pages[1].misc),pages={}}
     for i=1,#pages do
         local slice={}
+        -- ui, config et misc sont des tables partagées : enregistrées une fois, pas quinze.
         for k,v in pairs(pages[i]) do
-            if k~="ui" and k~="config" then slice[k]=packValue(v) end
+            if k~="ui" and k~="config" and k~="misc" then slice[k]=packValue(v) end
         end
         data.pages[tostring(i)]=slice
     end
@@ -1458,6 +1596,7 @@ local function applyConfigData(data)
     restoreInto(aim,data.aim)
     restoreInto(menu,data.menu)
     restoreInto(pages[1].ui,data.ui)
+    restoreInto(pages[1].misc,data.misc)
     if type(data.pages)=="table" then
         for i=1,#pages do
             restoreInto(pages[i],data.pages[tostring(i)])
