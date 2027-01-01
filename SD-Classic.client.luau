@@ -618,6 +618,26 @@ local function squeezedFov(fov,squeeze)
     if squeeze>=1 then return fov end
     return math.deg(2*math.atan(math.tan(math.rad(fov)/2)*squeeze))
 end
+-- Étirement réel. On remplace la matrice de la caméra par une matrice non orthonormée :
+-- l'axe droit est multiplié par le facteur, donc la transformation de vue divise
+-- l'horizontale d'autant et l'image s'étire. Les vecteurs sont renormalisés avant usage,
+-- sinon l'effet se cumulerait d'une frame à l'autre.
+local function stretchCamera(cam,factor)
+    local cf=cam.CFrame
+    local r=cf.RightVector.Unit*factor
+    local u=cf.UpVector.Unit
+    local f=(-cf.LookVector).Unit
+    local p=cf.Position
+    cam.CFrame=CFrame.new(p.X,p.Y,p.Z,r.X,u.X,f.X,r.Y,u.Y,f.Y,r.Z,u.Z,f.Z)
+end
+local function stepStretch()
+    local m=pages[1].misc
+    if not m.on then return end
+    local factor=math.clamp(m.width,50,100)/100
+    if factor>=1 then return end
+    local cam=workspace.CurrentCamera
+    if cam then pcall(stretchCamera,cam,factor) end
+end
 local Lighting=game:GetService("Lighting")
 -- Valeurs d'origine capturées au premier usage, pour pouvoir tout rendre au jeu.
 local lightBackup,zoomBackup
@@ -649,10 +669,7 @@ local function applyMisc()
             outdoor=Lighting.OutdoorAmbient,fogEnd=Lighting.FogEnd,shadows=Lighting.GlobalShadows}
     end
     local cam=workspace.CurrentCamera
-    if cam and m.fov>0 then
-        local wanted=math.clamp(squeezedFov(m.fov,math.clamp(m.width,50,100)/100),1,120)
-        if math.abs(cam.FieldOfView-wanted)>.05 then cam.FieldOfView=wanted end
-    end
+    if cam and m.fov>0 and math.abs(cam.FieldOfView-m.fov)>.05 then cam.FieldOfView=m.fov end
     -- Le mode décide sur quel axe le nombre s'applique : sur un écran large, MaxAxis
     -- élargit nettement l'image par rapport à Vertical, à valeur égale.
     if cam then
@@ -1169,8 +1186,8 @@ paint=function()
             values[name]=label(b,"Valeur","",100,y,120,18,12,muted,false,right)
         end
         readout(48,"Window")
-        readout(76,"Simulated as")
-        readout(104,"Effective FOV")
+        readout(76,"Stretch")
+        readout(104,"Apparent shape")
         readout(132,"Field of view")
         readout(160,"Camera distance")
         readout(188,"Graphics quality")
@@ -1179,19 +1196,17 @@ paint=function()
         readout(272,"Fog")
         refreshReadouts=function()
             local cam=workspace.CurrentCamera
-            local window,shape,effective="unknown","window","game default"
+            local window,stretch,shape="unknown","off","native"
+            local factor=m.on and math.clamp(m.width,50,100)/100 or 1
             if cam then
                 local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
                 window=round(vw).." x "..round(vh)
-                local squeeze=m.on and math.clamp(m.width,50,100)/100 or 1
-                if vh>0 then shape=ratioName(vw/vh*squeeze) end
-                if m.on then
-                    effective=string.format("%.0f deg",math.clamp(squeezedFov(m.fov,squeeze),1,120))
-                end
+                if vh>0 then shape=ratioName(vw/vh*factor) end
             end
+            if factor<1 then stretch=string.format("%d%%  ·  %.2fx wider",round(factor*100),1/factor) end
             values["Window"].Text=window
-            values["Simulated as"].Text=shape
-            values["Effective FOV"].Text=effective
+            values["Stretch"].Text=stretch
+            values["Apparent shape"].Text=shape
             values["Field of view"].Text=m.on and (m.fov.." deg  ·  "..m.fovmode) or "game default"
             values["Camera distance"].Text=(m.on and m.firstperson) and "first person"
                 or ((m.on and m.zoom>0) and (m.zoom.." studs") or "game default")
@@ -1201,7 +1216,7 @@ paint=function()
             values["Fog"].Text=(m.on and m.nofog) and "removed" or "game default"
         end
         refreshReadouts()
-        local note=label(b,"Valeur","Roblox renders at the window aspect and exposes no way to stretch the image. Stretch narrows the horizontal view to what a narrower screen would show, so targets grow the way they do in stretched 4:3, without black bars. Nothing is distorted: only the Roblox window itself can truly stretch the picture.",14,304,206,110,11,muted,false)
+        local note=label(b,"Valeur","Stretch squeezes the camera matrix sideways, so the whole picture is pulled wider the lower you drag it. 75% gives the 4:3 look on a 16:9 window. This leans on Roblox accepting a non-orthonormal camera CFrame; if a future client normalises it, the slider simply stops having an effect.",14,304,206,110,11,muted,false)
         note.TextWrapped=true
     end
     nextBody.Parent=main
@@ -1562,10 +1577,13 @@ end
 RunService:BindToRenderStep("SDEsp",Enum.RenderPriority.Last.Value,stepEsp)
 -- Après le script de caméra du jeu, sinon le champ de vision est réécrit chaque frame.
 RunService:BindToRenderStep("SDMisc",Enum.RenderPriority.Camera.Value+2,applyMisc)
+-- Dernier à écrire le CFrame, juste avant l'ESP pour que les projections suivent.
+RunService:BindToRenderStep("SDStretch",Enum.RenderPriority.Camera.Value+3,stepStretch)
 applyMiscOnce()
 screen.Destroying:Connect(function()
     RunService:UnbindFromRenderStep("SDEsp")
     RunService:UnbindFromRenderStep("SDMisc")
+    RunService:UnbindFromRenderStep("SDStretch")
     restoreLighting()
     restoreZoom()
     for p in pairs(espCache) do releaseEsp(p) end
