@@ -614,13 +614,16 @@ local function ratioName(r)
     return string.format("%.2f : 1",r)
 end
 -- Étirement réel. On remplace la matrice de la caméra par une matrice non orthonormée :
--- l'axe droit est multiplié par le facteur, donc la transformation de vue divise
--- l'horizontale d'autant et l'image s'étire. Les vecteurs sont renormalisés avant usage,
--- sinon l'effet se cumulerait d'une frame à l'autre.
+-- le rapport entre l'axe droit et l'axe vertical fixe la déformation de l'image.
+-- L'écart est réparti en racine carrée sur les deux axes plutôt que posé en entier sur
+-- l'axe droit : au-delà d'environ 1,2 sur un seul axe, le moteur renormalise la matrice
+-- et l'effet disparaît d'un coup. Réparti, la même déformation reste sous ce seuil.
+-- Les vecteurs sont repris en .Unit à chaque frame, sinon le facteur se cumulerait.
 local function stretchCamera(cam,factor)
+    local spread=math.sqrt(factor)
     local cf=cam.CFrame
-    local r=cf.RightVector.Unit*factor
-    local u=cf.UpVector.Unit
+    local r=cf.RightVector.Unit*spread
+    local u=cf.UpVector.Unit/spread
     local f=(-cf.LookVector).Unit
     local p=cf.Position
     cam.CFrame=CFrame.new(p.X,p.Y,p.Z,r.X,u.X,f.X,r.Y,u.Y,f.Y,r.Z,u.Z,f.Z)
