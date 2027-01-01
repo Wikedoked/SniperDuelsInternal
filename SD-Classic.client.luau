@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-01.17"}
+    models={},clones={},hidden={},version="2027-01-01.18"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1157,9 +1157,25 @@ function changer.swap(model)
     changer.graftHow=table.concat(notes," + ")
     return made,(made==0) and "no anchor shared with the model" or nil
 end
+-- Repère de pose. Un Model porte un pivot que son auteur a posé, et c'est la référence que
+-- Roblox lui-même utilise pour le placer : elle vaut mieux qu'une pièce choisie au nom.
+-- L'ancrage par nom ne sert que si l'un des deux n'est pas un Model.
+function changer.frameOf(container,anchor)
+    if container:IsA("Model") then
+        local ok,pivot=pcall(function() return container:GetPivot() end)
+        if ok and typeof(pivot)=="CFrame" then return pivot,"pivot" end
+    end
+    return anchor and anchor.CFrame or nil,"anchor"
+end
 function changer.swapOne(model,host)
     local hostAnchor,srcAnchor,how=changer.anchorPair(host,model)
-    if not hostAnchor or not srcAnchor then return 0,nil end
+    local hostFrame,hostKind=changer.frameOf(host,hostAnchor)
+    local srcFrame,srcKind=changer.frameOf(model,srcAnchor)
+    if not hostFrame or not srcFrame then return 0,nil end
+    -- Soudé sur une pièce réelle : un pivot n'est pas une instance, on ne soude pas dessus.
+    local weldTo=hostAnchor or changer.anchorOf(host)
+    if not weldTo then return 0,nil end
+    how=hostKind.."/"..srcKind
     -- Greffes déjà posées sur ce porteur : retirées d'abord, sinon chaque réapplication
     -- empile un jeu de pièces de plus et la lame se dédouble.
     for _,obj in ipairs(host:GetDescendants()) do
@@ -1177,11 +1193,14 @@ function changer.swapOne(model,host)
         if changer.visible(obj) then
             local ok=pcall(function()
                 local clone=obj:Clone()
-                clone:ClearAllChildren()
-                for _,kid in ipairs(obj:GetChildren()) do
-                    if kid:IsA("SpecialMesh") or kid:IsA("Decal") or kid:IsA("Texture")
-                        or kid:IsA("SurfaceAppearance") then
-                        kid:Clone().Parent=clone
+                -- Tout est gardé sauf ce qui ferait bouger ou agir la pièce. L'ancienne
+                -- liste blanche laissait tomber des enfants d'apparence que je n'avais pas
+                -- prévus, et des couteaux arrivaient sans leur texture.
+                for _,kid in ipairs(clone:GetDescendants()) do
+                    if kid:IsA("BaseScript") or kid:IsA("JointInstance")
+                        or kid:IsA("WeldConstraint") or kid:IsA("BodyMover")
+                        or kid:IsA("Constraint") then
+                        pcall(function() kid:Destroy() end)
                     end
                 end
                 clone.Name="SD_"..obj.Name
@@ -1192,10 +1211,10 @@ function changer.swapOne(model,host)
                 clone.Massless=true
                 -- Position relative conservée : la pièce garde sa place dans le modèle,
                 -- reportée sur l'ancrage de ta lame.
-                clone.CFrame=hostAnchor.CFrame*srcAnchor.CFrame:ToObjectSpace(obj.CFrame)
+                clone.CFrame=hostFrame*srcFrame:ToObjectSpace(obj.CFrame)
                 clone.Parent=host
                 local weld=Instance.new("WeldConstraint")
-                weld.Part0=hostAnchor
+                weld.Part0=weldTo
                 weld.Part1=clone
                 weld.Parent=clone
                 table.insert(changer.clones,clone)
@@ -1229,6 +1248,30 @@ function changer.unswap()
     end
     changer.hidden={}
     return gone
+end
+-- Relevé du modèle source. Une lame sans texture vient soit d'une pièce qui n'en porte pas
+-- dans le modèle de référence, soit d'un enfant d'apparence perdu à la copie : ce listing
+-- distingue les deux, et il donne la classe de chaque enfant conservé.
+function changer.modelReport(model)
+    if not model then changer.say("pas de modele source") return end
+    changer.say("modele source "..model.Name.." ("..model.ClassName..") :")
+    local count=0
+    for _,obj in ipairs(model:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            count=count+1
+            if count<=30 then
+                local kids={}
+                for _,kid in ipairs(obj:GetChildren()) do table.insert(kids,kid.ClassName) end
+                local texture="-"
+                if obj:IsA("MeshPart") then texture=obj.TextureID~="" and obj.TextureID or "vide" end
+                changer.say(string.format("  %-22s %-10s t:%-34s vis:%s  %s",
+                    obj.Name,obj.ClassName,texture,
+                    obj.Transparency<1 and "oui" or "non",
+                    #kids>0 and table.concat(kids,",") or ""))
+            end
+        end
+    end
+    if count>30 then changer.say("  ... et "..(count-30).." autres") end
 end
 -- Relevé de ce que ton personnage porte réellement. Une seule pièce touchée peut vouloir
 -- dire la bonne pièce, ou une coïncidence de nom sur autre chose : seul ce listing tranche.
@@ -1612,8 +1655,9 @@ function changer.equip(name,quiet,base)
     -- Relevé systématique, pas seulement à l'échec : une application qui ne touche qu'une
     -- pièce ou deux a probablement manqué la lame, et seul le listing le dit.
     if not quiet then
-        changer.say(string.format("modele trouve : %s  ·  reconnaissance : %s",
-            tostring(changer.sourceName),how))
+        changer.say(string.format("modele trouve : %s  ·  reconnaissance : %s  ·  greffe : %s",
+            tostring(changer.sourceName),how,tostring(changer.graftHow)))
+        changer.modelReport(model)
         changer.wornReport(worn)
         changer.flush()
     end
