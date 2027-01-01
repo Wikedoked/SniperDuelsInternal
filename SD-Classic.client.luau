@@ -287,8 +287,8 @@ local function initial()
         world={on=true,hour=19,stars=true,count=115,sun=true,size=20,sky=rgb(117,71,204),
             horizon=rgb(255,145,189),fog=18,weather="Clear",mountains=true,trees=true,reflections=true},
         -- quality, fps et zoom à 0 veulent dire « ne touche à rien », pas « zéro ».
-        misc={on=false,fov=70,zoom=0,firstperson=false,quality=0,fps=0,
-            fullbright=false,nofog=false,ambient=128}
+        misc={on=false,fov=70,fovmode="Vertical",aspect="Off",zoom=0,firstperson=false,
+            quality=0,fps=0,fullbright=false,nofog=false,ambient=128}
     }
 end
 local cats={"COMBAT","ESP","CHANGER","CONFIG","MISC"}
@@ -591,15 +591,25 @@ local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview D
 -- qualité graphique. Les deux sont ici.
 local miscOptions={
     {"Field of View","fov","number",112,30,120,"%d"},
-    {"Camera Distance","zoom","number",141,0,128,"%d"},
-    {"Force First Person","firstperson","toggle",170},
-    {"Graphics Quality","quality","number",199,0,21,"%d"},
-    {"FPS Cap","fps","number",228,0,360,"%d"},
-    {"Fullbright","fullbright","toggle",257},
-    {"Remove Fog","nofog","toggle",286},
-    {"Ambient Level","ambient","number",315,0,255,"%d"},
-    {"Reset Settings","reset","button",344}
+    {"FOV Mode","fovmode","list",141,{"Vertical","Diagonal","MaxAxis"}},
+    {"Resolution","aspect","list",170,{"Off","4:3","16:10","16:9"}},
+    {"Camera Distance","zoom","number",199,0,128,"%d"},
+    {"Force First Person","firstperson","toggle",228},
+    {"Graphics Quality","quality","number",257,0,21,"%d"},
+    {"FPS Cap","fps","number",286,0,360,"%d"},
+    {"Fullbright","fullbright","toggle",315},
+    {"Remove Fog","nofog","toggle",344},
+    {"Ambient Level","ambient","number",373,0,255,"%d"},
+    {"Reset Settings","reset","button",402}
 }
+-- Roblox dérive l'aspect du rendu de la fenêtre : aucun script client ne peut étirer
+-- l'image. Ces barres réduisent la zone de jeu au format voulu, sans déformer les modèles.
+local aspectRatios={["4:3"]=4/3,["16:10"]=1.6,["16:9"]=16/9}
+local function aspectBar(name)
+    return new("Frame",canvas,{Name=name,BackgroundColor3=rgb(0,0,0),BorderSizePixel=0,
+        BackgroundTransparency=0,ZIndex=0,Visible=false,AnchorPoint=V(0,0)})
+end
+local barLeft,barRight=aspectBar("BandeGauche"),aspectBar("BandeDroite")
 local Lighting=game:GetService("Lighting")
 -- Valeurs d'origine capturées au premier usage, pour pouvoir tout rendre au jeu.
 local lightBackup,zoomBackup
@@ -624,6 +634,8 @@ local function applyMisc()
     if not m.on then
         restoreLighting()
         restoreZoom()
+        barLeft.Visible=false
+        barRight.Visible=false
         return
     end
     if not lightBackup then
@@ -632,6 +644,30 @@ local function applyMisc()
     end
     local cam=workspace.CurrentCamera
     if cam and m.fov>0 and math.abs(cam.FieldOfView-m.fov)>.05 then cam.FieldOfView=m.fov end
+    -- Le mode décide sur quel axe le nombre s'applique : sur un écran large, MaxAxis
+    -- élargit nettement l'image par rapport à Vertical, à valeur égale.
+    if cam then
+        pcall(function()
+            local mode=Enum.FieldOfViewMode[m.fovmode]
+            if mode and cam.FieldOfViewMode~=mode then cam.FieldOfViewMode=mode end
+        end)
+        local ratio=aspectRatios[m.aspect]
+        if ratio then
+            local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
+            local bar=math.max(0,(vw-vh*ratio)/2)
+            if bar<1 then
+                barLeft.Visible=false barRight.Visible=false
+            else
+                barLeft.Position=UDim2.fromOffset(0,0)
+                barLeft.Size=UDim2.fromOffset(round(bar),round(vh))
+                barRight.Position=UDim2.fromOffset(round(vw-bar),0)
+                barRight.Size=UDim2.fromOffset(round(bar)+1,round(vh))
+                barLeft.Visible=true barRight.Visible=true
+            end
+        else
+            barLeft.Visible=false barRight.Visible=false
+        end
+    end
     local me=Players.LocalPlayer
     if m.firstperson or m.zoom>0 then
         if not zoomBackup then
@@ -1136,18 +1172,25 @@ paint=function()
             label(b,"Nom",name,14,y,120,18,12,fg,false)
             label(b,"Valeur",value,100,y,120,18,12,muted,false,right)
         end
-        readout(48,"Viewport",cam and (round(cam.ViewportSize.X).." x "..round(cam.ViewportSize.Y)) or "unknown")
-        readout(76,"Field of view",m.on and (m.fov.." deg") or "game default")
-        readout(104,"Camera distance",(m.on and m.firstperson) and "first person"
+        local window=cam and (round(cam.ViewportSize.X).." x "..round(cam.ViewportSize.Y)) or "unknown"
+        local playable=window
+        if m.on and cam and aspectRatios[m.aspect] then
+            local vh=cam.ViewportSize.Y
+            local wanted=math.min(cam.ViewportSize.X,vh*aspectRatios[m.aspect])
+            playable=round(wanted).." x "..round(vh)
+        end
+        readout(48,"Window",window)
+        readout(76,"Playable area",playable)
+        readout(104,"Resolution",m.on and m.aspect or "Off")
+        readout(132,"Field of view",m.on and (m.fov.." deg  ·  "..m.fovmode) or "game default")
+        readout(160,"Camera distance",(m.on and m.firstperson) and "first person"
             or ((m.on and m.zoom>0) and (m.zoom.." studs") or "game default"))
-        readout(132,"Graphics quality",(m.on and m.quality>0) and ("level "..m.quality) or "automatic")
-        readout(160,"FPS cap",(m.on and m.fps>0) and (m.fps.." fps") or "unchanged")
-        readout(188,"Fullbright",(m.on and m.fullbright) and ("on  ·  "..m.ambient) or "off")
-        readout(216,"Fog",(m.on and m.nofog) and "removed" or "game default")
-        local note=label(b,"Valeur","Roblox gives a client script no way to set the window resolution. Field of view widens what you see, graphics quality changes how sharp it is.",14,250,206,96,11,muted,false)
+        readout(188,"Graphics quality",(m.on and m.quality>0) and ("level "..m.quality) or "automatic")
+        readout(216,"FPS cap",(m.on and m.fps>0) and (m.fps.." fps") or "unchanged")
+        readout(244,"Fullbright",(m.on and m.fullbright) and ("on  ·  "..m.ambient) or "off")
+        readout(272,"Fog",(m.on and m.nofog) and "removed" or "game default")
+        local note=label(b,"Valeur","Roblox renders at the window aspect and gives a client script no way to stretch it. Resolution crops the play area to the ratio; Field of View and FOV Mode are what widen or narrow the view. For a truly stretched 4:3, resize the Roblox window itself.",14,304,206,110,11,muted,false)
         note.TextWrapped=true
-        local warn=label(b,"Valeur","FPS cap needs an executor that provides setfpscap. Graphics quality needs access to settings().",14,348,206,72,11,muted,false)
-        warn.TextWrapped=true
     end
     nextBody.Parent=main
     if body then body:Destroy() end
