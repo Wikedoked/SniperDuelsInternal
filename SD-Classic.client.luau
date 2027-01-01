@@ -632,9 +632,19 @@ end
 -- la matrice déformée que nous avons laissée, ses propres calculs partent de travers : la
 -- déformation vacille dès qu'on bouge, et saute franchement au saut. On lui rend donc une
 -- matrice propre en tout début de frame, et on réapplique la déformation tout à la fin.
+-- En première personne la caméra est collée à la tête. Le module ne reconstruit alors pas
+-- sa base à partir du CFrame courant, et lui rendre une matrice propre ne sert à rien :
+-- ça revient juste à effacer la déformation une frame sur deux.
+local function firstPersonView()
+    local cam=workspace.CurrentCamera
+    local char=Players.LocalPlayer.Character
+    local head=char and char:FindFirstChild("Head")
+    if not cam or not head then return false end
+    return (cam.CFrame.Position-head.Position).Magnitude<1.5
+end
 local function cleanCamera()
     local cam=workspace.CurrentCamera
-    if not cam then return end
+    if not cam or firstPersonView() then return end
     local cf=cam.CFrame
     local look,up=cf.LookVector,cf.UpVector
     if look.Magnitude<1e-4 or up.Magnitude<1e-4 then return end
