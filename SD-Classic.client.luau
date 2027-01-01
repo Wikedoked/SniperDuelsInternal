@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.22"}
+    models={},clones={},hidden={},version="2027-01-02.23"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2553,8 +2553,15 @@ local function clearPath(origin,part,char)
     end
     return false
 end
+-- Déclaré ici, rempli plus bas : pickTarget a besoin du solveur pour tester le cercle sur
+-- le point réellement visé, et il est écrit avant lui.
+local solver
 local locked
-local function pickTarget(e)
+-- Tolérance de perte de vue, en secondes. Un mur qui passe devant la tête pendant deux
+-- frames, un saut derrière une caisse, et la cible redevient visible : lâcher le verrou
+-- à la première frame bloquée faisait sauter la visée sur quelqu'un d'autre pour rien.
+local lockedGrace=0
+local function pickTarget(e,dt)
     local cam=workspace.CurrentCamera
     if not cam then return nil end
     local me=Players.LocalPlayer
@@ -2562,24 +2569,44 @@ local function pickTarget(e)
     -- WorldToViewportPoint rend des coordonnées viewport : le centre doit venir de la caméra,
     -- pas du canvas, sinon l'écart vaut l'inset GUI.
     local center=cam.ViewportSize/2
-    local best,bestDist,lockedDist
+    local best,bestDist
+    local lockedSeen,lockedDist,lockedBlocked=false,nil,false
     for _,p in ipairs(Players:GetPlayers()) do
         local char=p.Character
         local hum=char and char:FindFirstChildOfClass("Humanoid")
         local alive=p~=me and char and char.Parent and hum and hum.Health>0
         local part=alive and hostile(p,e) and aimPart(char,e)
         if part then
-            local v,onScreen=cam:WorldToViewportPoint(part.Position)
+            -- Le cercle se teste sur le point réellement visé, avance comprise. Testé sur la
+            -- position brute, une cible qui court sortait du cercle alors que la caméra
+            -- pointait encore dessus, et le verrou lâchait en pleine visée.
+            local point=solver.point(part,char,e,origin,nil)
+            if not solver.finite(point) then point=part.Position end
+            local v,onScreen=cam:WorldToViewportPoint(point)
             local dist=(V(v.X,v.Y)-center).Magnitude
-            if onScreen and dist<=e.fov and (e.los==false or clearPath(origin,part,char)) then
-                if char==locked then lockedDist=dist end
-                if not bestDist or dist<bestDist then best,bestDist=char,dist end
+            local clear=(e.los==false) or clearPath(origin,part,char)
+            if onScreen and dist<=e.fov then
+                if char==locked then
+                    lockedSeen=true
+                    lockedDist=dist
+                    lockedBlocked=not clear
+                end
+                if clear and (not bestDist or dist<bestDist) then best,bestDist=char,dist end
             end
         end
     end
-    -- La cible verrouillée garde la main tant qu'elle reste dans le cercle : sans cette marge,
-    -- deux joueurs proches du centre se volaient la visée d'une frame à l'autre.
-    if lockedDist and bestDist and bestDist>lockedDist*.6 then best=locked end
+    -- Le verrou tient tant que la cible reste dans le cercle. Pas de facteur arbitraire :
+    -- la règle est celle que le cercle affiche, donc ce que tu vois est ce qui décide.
+    if lockedSeen and lockedDist then
+        if not lockedBlocked then
+            lockedGrace=0
+            return locked
+        end
+        -- Vue coupée : on garde le verrou un court instant avant de rendre la main.
+        lockedGrace=lockedGrace+(dt or 0)
+        if lockedGrace<.25 then return locked end
+    end
+    lockedGrace=0
     locked=best
     return best
 end
@@ -2596,7 +2623,7 @@ end
 local aimLook
 -- Résolution du point de visée. Un seul local : le chunk principal est à une poignée de
 -- registres de la limite de 200 locals, neuf fonctions nommées la dépassaient.
-local solver={hands={"RightHand","Right Arm","LeftHand","Left Arm"},warned=false}
+solver={hands={"RightHand","Right Arm","LeftHand","Left Arm"},warned=false}
 -- Point de départ du projectile. La lame quitte la main, pas la caméra : en troisième
 -- personne l'écart vaut plusieurs studs, et viser depuis la caméra envoie le couteau
 -- parallèlement au regard, décalé d'autant. C'est le décalage latéral qui reste alors que
@@ -2773,8 +2800,10 @@ end
 local function stepAim(dt)
     local e=aim
     local active=e.on and not main.Visible and aimHeld(e)
-    if not active then locked=nil end
-    local target=active and pickTarget(e) or nil
+    -- Relâcher la touche libère le verrou et sa tolérance : sans remettre la tolérance à
+    -- zéro, la visée suivante héritait du compte de la précédente et lâchait trop tôt.
+    if not active then locked=nil lockedGrace=0 end
+    local target=active and pickTarget(e,dt) or nil
     local col=target and rgb(57,250,146) or (page().ui.on and page().ui.primary or violet)
     if fovStroke.Color~=col then fovStroke.Color=col end
     if target then moveToward(target,e,dt) else aimLook=nil end
@@ -2930,7 +2959,7 @@ connect(UIS.InputBegan,function(input,processed)
     if processed or aim.smooth~=0 then return end
     local button=holdButtons[aim.activation]
     if not button or input.UserInputType~=button then return end
-    if aim.on and not main.Visible then moveToward(pickTarget(aim),aim,0,true) end
+    if aim.on and not main.Visible then moveToward(pickTarget(aim,0),aim,0,true) end
 end)
 -- ESP monde. Les trois onglets sont trois profils indépendants : 1 Enemies, 2 Teammates,
 -- 3 Self. Chaque joueur est dessiné avec le profil qui correspond à sa relation avec toi.
