@@ -874,6 +874,235 @@ local GANTS={
     {8,"Ugly Sweater Gloves","Gloves"},{8,"Lumberjack Gloves","Gloves"}
 }
 local IMAGES_GANTS={}
+-- CHANGER : photos et apparence, relevées dans le jeu, jamais inventées.
+-- Les photos sont lues dans l'interface du jeu : une étiquette dont le texte est un nom du
+-- catalogue, et l'image la plus proche d'elle dans la même carte. L'apparence d'un couteau
+-- est relevée sur celui que tu tiens en main, au clic sur Capture.
+-- Tout est local : on écrit sur tes propres instances, le serveur n'en entend jamais parler,
+-- donc toi seul vois le couteau changé. Une entrée jamais capturée reste vide et sa carte
+-- garde son emplacement de rareté.
+-- Un seul local : le chunk principal est à quelques registres de la limite de 200 locals.
+local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
+    equipped=nil,originals=nil,conns={},lastReport=""}
+function changer.normalise(text)
+    if type(text)~="string" then return "" end
+    return (text:lower():gsub("[^%a%d]",""))
+end
+-- Index nom normalisé -> nom exact du catalogue, couteaux et gants confondus.
+function changer.nameIndex()
+    local index={}
+    for _,entry in ipairs(COUTEAUX) do index[changer.normalise(entry[2])]=entry[2] end
+    for _,entry in ipairs(GANTS) do index[changer.normalise(entry[2])]=entry[2] end
+    return index
+end
+-- Image la plus proche d'une étiquette : même carte d'abord, carte parente ensuite.
+function changer.nearbyImage(node)
+    local scope=node.Parent
+    for _=1,2 do
+        if not scope then return nil end
+        for _,obj in ipairs(scope:GetDescendants()) do
+            if (obj:IsA("ImageLabel") or obj:IsA("ImageButton")) and obj.Image~="" then
+                return obj.Image
+            end
+        end
+        scope=scope.Parent
+    end
+    return nil
+end
+-- Balayage de ton PlayerGui : l'interface du jeu porte déjà les photos, on les relève au
+-- lieu de les deviner. Rien n'est écrit dans le jeu, c'est une lecture.
+function changer.harvestImages()
+    local gui=Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if not gui then return 0 end
+    local index=changer.nameIndex()
+    local found=0
+    local ok=pcall(function()
+        for _,obj in ipairs(gui:GetDescendants()) do
+            if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+                local exact=index[changer.normalise(obj.Text)]
+                if exact and not changer.images[exact] then
+                    local image=changer.nearbyImage(obj)
+                    if image then
+                        changer.images[exact]=image
+                        found=found+1
+                    end
+                end
+            end
+        end
+    end)
+    if not ok then return 0 end
+    changer.scanned=os.clock()
+    return found
+end
+function changer.photo(name)
+    return changer.images[name] or IMAGES_COUTEAUX[name] or IMAGES_GANTS[name]
+end
+-- L'outil tenu en main, sinon le premier du sac.
+function changer.heldTool()
+    local me=Players.LocalPlayer
+    local char=me.Character
+    local tool=char and char:FindFirstChildOfClass("Tool")
+    if tool then return tool end
+    local pack=me:FindFirstChildOfClass("Backpack")
+    return pack and pack:FindFirstChildOfClass("Tool") or nil
+end
+-- Apparence sérialisable d'un outil : ce qui est réellement réinscriptible depuis le client.
+-- MeshPart.MeshId est en lecture seule à l'exécution, la forme ne se change donc pas ici ;
+-- TextureID, couleur, matériau et transparence le sont, et c'est ce qui distingue les skins
+-- d'un même modèle de base.
+function changer.readLook(tool)
+    local parts={}
+    for _,obj in ipairs(tool:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local entry={name=obj.Name,transparency=obj.Transparency,reflectance=obj.Reflectance,
+                material=obj.Material.Name,color={obj.Color.R,obj.Color.G,obj.Color.B}}
+            if obj:IsA("MeshPart") then
+                entry.texture=obj.TextureID
+            else
+                local mesh=obj:FindFirstChildOfClass("SpecialMesh")
+                if mesh then entry.mesh=mesh.MeshId entry.texture=mesh.TextureId end
+            end
+            table.insert(parts,entry)
+        end
+    end
+    return (#parts>0) and parts or nil
+end
+function changer.applyLook(tool,look)
+    if not tool or not look then return 0,0 end
+    local byName={}
+    for _,entry in ipairs(look) do byName[entry.name]=entry end
+    local done,refused=0,0
+    for _,obj in ipairs(tool:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local entry=byName[obj.Name] or look[1]
+            if entry then
+                local ok=pcall(function()
+                    obj.Color=Color3.new(entry.color[1],entry.color[2],entry.color[3])
+                    obj.Transparency=entry.transparency or 0
+                    obj.Reflectance=entry.reflectance or 0
+                    local material=Enum.Material[entry.material]
+                    if material then obj.Material=material end
+                    if obj:IsA("MeshPart") then
+                        if entry.texture then obj.TextureID=entry.texture end
+                    else
+                        local mesh=obj:FindFirstChildOfClass("SpecialMesh")
+                        if entry.mesh and entry.mesh~="" then
+                            if not mesh then
+                                mesh=Instance.new("SpecialMesh")
+                                mesh.Parent=obj
+                            end
+                            mesh.MeshId=entry.mesh
+                            mesh.TextureId=entry.texture or ""
+                        elseif mesh and entry.texture then
+                            mesh.TextureId=entry.texture
+                        end
+                    end
+                end)
+                if ok then done=done+1 else refused=refused+1 end
+            end
+        end
+    end
+    return done,refused
+end
+-- Réapplication : le serveur recrée l'outil au respawn et au rééquipement, et il le recrée
+-- d'origine. Sans ces deux liaisons l'apparence choisie tiendrait jusqu'au premier respawn.
+function changer.watch()
+    for _,conn in ipairs(changer.conns) do conn:Disconnect() end
+    changer.conns={}
+    local me=Players.LocalPlayer
+    local function hook(char)
+        table.insert(changer.conns,char.ChildAdded:Connect(function(obj)
+            if obj:IsA("Tool") and changer.equipped then
+                task.defer(function()
+                    if obj.Parent then changer.equip(changer.equipped,true) end
+                end)
+            end
+        end))
+    end
+    table.insert(changer.conns,me.CharacterAdded:Connect(function(char)
+        hook(char)
+        if changer.equipped then
+            task.defer(function() changer.equip(changer.equipped,true) end)
+        end
+    end))
+    if me.Character then hook(me.Character) end
+end
+function changer.capture(name)
+    local tool=changer.heldTool()
+    if not tool then
+        changer.lastReport="no tool in hand or backpack"
+        return false
+    end
+    local look=changer.readLook(tool)
+    if not look then
+        changer.lastReport="tool "..tool.Name.." has no visible part"
+        return false
+    end
+    changer.looks[name]=look
+    changer.lastReport=string.format("captured %d parts from %s",#look,tool.Name)
+    changer.save()
+    return true
+end
+function changer.equip(name,quiet)
+    local look=changer.looks[name]
+    if not look then
+        if not quiet then changer.lastReport="nothing captured for this one yet" end
+        return false
+    end
+    local tool=changer.heldTool()
+    if not tool then
+        if not quiet then changer.lastReport="no tool in hand or backpack" end
+        return false
+    end
+    if changer.equipped~=name or not changer.originals then
+        changer.originals=changer.readLook(tool)
+    end
+    local done,refused=changer.applyLook(tool,look)
+    changer.equipped=name
+    changer.watch()
+    if not quiet then
+        changer.lastReport=string.format("%d parts changed%s",done,
+            refused>0 and (", "..refused.." refused by the engine") or "")
+    end
+    return true
+end
+function changer.restore()
+    local tool=changer.heldTool()
+    if tool and changer.originals then changer.applyLook(tool,changer.originals) end
+    changer.equipped=nil
+    changer.originals=nil
+    for _,conn in ipairs(changer.conns) do conn:Disconnect() end
+    changer.conns={}
+    changer.lastReport="original look restored"
+end
+function changer.save()
+    local ok,encoded=pcall(function()
+        return Http:JSONEncode({images=changer.images,looks=changer.looks})
+    end)
+    if not ok then return end
+    _G.SD_CLASSIC_CHANGER=encoded
+    if canStore then pcall(fnWrite,changer.file,encoded) end
+end
+function changer.load()
+    local raw
+    if canStore then
+        local ok,exists=pcall(fnIsFile,changer.file)
+        if ok and exists then
+            local ok2,text=pcall(fnRead,changer.file)
+            if ok2 and type(text)=="string" and #text>0 then raw=text end
+        end
+    end
+    if not raw then
+        local held=rawget(_G,"SD_CLASSIC_CHANGER")
+        if type(held)=="string" then raw=held end
+    end
+    if not raw then return end
+    local ok,data=pcall(function() return Http:JSONDecode(raw) end)
+    if not ok or type(data)~="table" then return end
+    if type(data.images)=="table" then changer.images=data.images end
+    if type(data.looks)=="table" then changer.looks=data.looks end
+end
+changer.load()
 local settings={
     {"Menu Key","key","list",112,{"Home","Insert","RightShift","RightControl","F8","F9"}},
     {"Menu Size","size","number",143,50,100,"%d%%"},
@@ -1276,7 +1505,40 @@ paint=function()
         rows(b,360,preview,"esp",refresh)
         refresh()
     elseif section==3 then
-        local function gallery(x,title,items,images,height)
+        -- Les photos sont relevées dans l'interface du jeu à l'ouverture de la page, au plus
+        -- une fois toutes les cinq secondes. Lecture seule : rien n'est écrit dans le jeu.
+        if os.clock()-changer.scanned>5 then
+            if changer.harvestImages()>0 then changer.save() end
+        end
+        -- Fiche agrandie : photo, identité, et les trois actions locales.
+        local function fiche(entry,rarete)
+            local photo=changer.photo(entry[2])
+            local card=popup(170,120,260,240)
+            if photo then
+                new("ImageLabel",card,{Name="Photo",Image=photo,ScaleType=Enum.ScaleType.Fit,
+                    Position=off(10,10),Size=off(240,118),BackgroundTransparency=1,ZIndex=4})
+            else
+                corner(frame(card,"Emplacement",10,10,240,118,rarete[2],.86,3),6)
+                label(card,"Modele",entry[3],10,56,240,26,13,rarete[2],true,center,4)
+            end
+            label(card,"Nom",entry[2],10,132,240,20,13,white,true,center)
+            label(card,"Detail",entry[3].."  ·  "..rarete[1],10,154,240,14,11,rarete[2],false,center)
+            local status=label(card,"Etat",
+                changer.looks[entry[2]] and "captured, ready to equip" or "not captured yet",
+                10,206,240,16,10,muted,false,center)
+            local function act(ax,aw,text,fn)
+                corner(frame(card,"Fond",ax,176,aw,26,edge,.9,3),radius+1)
+                label(card,"Libelle",text,ax,176,aw,26,11,fg,true,center,4)
+                hit(card,text,ax,176,aw,26,5).Activated:Connect(function()
+                    fn()
+                    status.Text=changer.lastReport
+                end)
+            end
+            act(10,76,"Capture",function() changer.capture(entry[2]) end)
+            act(92,76,"Equip",function() changer.equip(entry[2]) end)
+            act(174,76,"Reset",function() changer.restore() end)
+        end
+        local function gallery(x,title,items,height)
             local box=panel(x,title,"",5)
             if #items==0 then return box end
             local scroll=new("ScrollingFrame",box,{Name="Liste",Position=off(8,46),Size=off(218,height),
@@ -1290,7 +1552,12 @@ paint=function()
                 local card=corner(frame(scroll,"Carte",0,0,0,0,pane,0,4),radius+1)
                 card.LayoutOrder=i
                 new("UIStroke",card,{Color=rarete[2],Thickness=2,Transparency=.1})
-                local photo=images[entry[2]]
+                local photo=changer.photo(entry[2])
+                -- Liseré plein quand l'apparence a été capturée : la carte dit d'un coup d'œil
+                -- ce qui est équipable et ce qui attend encore un Capture.
+                if changer.looks[entry[2]] then
+                    corner(frame(card,"Pret",44,2,4,4,rarete[2],0,7),2)
+                end
                 if photo then
                     new("ImageLabel",card,{Name="Photo",Image=photo,ScaleType=Enum.ScaleType.Fit,
                         Position=off(4,4),Size=off(42,30),BackgroundTransparency=1,ZIndex=5})
@@ -1303,22 +1570,12 @@ paint=function()
                 label(card,"Rarete",rarete[1],2,58,46,7,7,rarete[2],true,center,5)
                 -- Un clic ouvre une fiche agrandie du couteau ou du gant.
                 local open=hit(card,"Ouvrir",0,0,50,66,9)
-                open.Activated:Connect(function()
-                    local fiche=popup(180,150,240,180)
-                    if photo then
-                        new("ImageLabel",fiche,{Name="Photo",Image=photo,ScaleType=Enum.ScaleType.Fit,
-                            Position=off(10,10),Size=off(220,118),BackgroundTransparency=1,ZIndex=4})
-                    else
-                        corner(frame(fiche,"Emplacement",10,10,220,118,rarete[2],.86,3),6)
-                    end
-                    label(fiche,"Nom",entry[2],10,134,220,20,13,white,true,center)
-                    label(fiche,"Detail",entry[3].."  ·  "..rarete[1],10,158,220,14,11,rarete[2],false,center)
-                end)
+                open.Activated:Connect(function() fiche(entry,rarete) end)
             end
             return box
         end
-        gallery(117,"KNIVES",COUTEAUX,IMAGES_COUTEAUX,362)
-        local gants=gallery(360,"GLOVES",GANTS,IMAGES_GANTS,150)
+        gallery(117,"KNIVES",COUTEAUX,362)
+        local gants=gallery(360,"GLOVES",GANTS,150)
         if #GANTS==0 then
             label(gants,"Vide","No glove in the list.",14,54,206,16,11,muted,false)
             label(gants,"Vide","Add them to GANTS at the top of the script.",14,74,206,16,10,muted,false)
@@ -2083,6 +2340,9 @@ screen.Destroying:Connect(function()
     -- La réapplication se reconnecte elle-même : sans ce drapeau elle survivrait au menu.
     stretchState.stop=true
     if stretchState.conn then stretchState.conn:Disconnect() stretchState.conn=nil end
+    -- Les liaisons de réapplication du couteau suivent le personnage : elles partent aussi.
+    for _,conn in ipairs(changer.conns) do conn:Disconnect() end
+    changer.conns={}
     cleanCamera()
     restoreLighting()
     restoreZoom()
