@@ -14,6 +14,7 @@ local IMAGE_LOGO = "" -- Facultatif. Vide = monogramme SD intégré.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local Assets = game:GetService("AssetService")
+local RunService = game:GetService("RunService")
 local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
 local rgb, V = Color3.fromRGB, Vector2.new
 -- Une seule géométrie pour le fond, les panneaux et les contrôles.
@@ -273,6 +274,13 @@ for i=1,#pages do pages[i].config=menu end
 local tabs={"Enemies","Teammates","Self"}
 local tab,section=1,2
 local function page() return pages[(tab-1)*#cats+section] end
+-- Réglages de visée, communs aux trois profils.
+local function defaultAim()
+    return {on=false,part="Head",fov=120,smooth=0,activation="Left Click",key="None",
+        los=true,ignoreTeam=true,circle=true}
+end
+local aim=defaultAim()
+local function aimKey(d) return d.activation=="Hold Key" end
 -- Dans un executeur, `script` est une table et non une Instance : on ne l'utilise que s'il est reel.
 local container=typeof(script)=="Instance" and script or nil
 local template=container and container:FindFirstChild("Personnage")
@@ -309,6 +317,14 @@ corner(show,5)
 new("UIStroke",show,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=violet,Transparency=.3,Thickness=1})
 show.MouseEnter:Connect(function() show.TextColor3=violet end)
 show.MouseLeave:Connect(function() show.TextColor3=white end)
+-- Cercle FOV au centre de l'écran, en pixels réels.
+local fovRing=corner(new("Frame",canvas,{Name="FOV",AnchorPoint=V(.5,.5),Position=UDim2.fromScale(.5,.5),
+    Size=UDim2.fromOffset(aim.fov*2,aim.fov*2),BackgroundTransparency=1,BorderSizePixel=0,ZIndex=0}),1000)
+local fovStroke=new("UIStroke",fovRing,{Thickness=1,Color=violet})
+local function syncFov()
+    fovRing.Size=UDim2.fromOffset(aim.fov*2,aim.fov*2)
+    fovRing.Visible=aim.on and aim.circle
+end
 local offset=V(0,0)
 local function adjust()
     local size=canvas.AbsoluteSize
@@ -517,6 +533,17 @@ local combat={
 }
 local controls={"Left click  ·  Quick attack","Right click  ·  Heavy attack","C or Left Ctrl  ·  Crouch",
     "Left Shift  ·  Sprint, slide","F  ·  Inspect the knife","Left Ctrl + H  ·  Hide the HUD"}
+local aimOptions={
+    {"Target Part","part","list",112,{"Head","Torso","Legs"}},
+    {"FOV Radius","fov","number",141,10,300,"%d px"},
+    {"Smoothing","smooth","number",170,0,100,"%d"},
+    {"Activation","activation","list",199,{"Left Click","Always","Hold Key"}},
+    {"Aim Key","key","bind",228,nil,nil,nil,aimKey},
+    {"Check Line of Sight","los","toggle",257},
+    {"Skip Teammates","ignoreTeam","toggle",286},
+    {"Show FOV Circle","circle","toggle",315},
+    {"Reset Settings","reset","button",344}
+}
 local visuals={
     {"Dark Interface","dark","toggle",112},{"Primary Color","primary","color",141},
     {"Theme","theme","list",172,{"None","Orchid","Frost","Rose","Amber"}},
@@ -618,6 +645,7 @@ paint=function()
     -- Préparer la page entière avant de remplacer la page courante.
     local nextBody=frame(nil,"Interface",0,0,600,480,white,1)
     local state=page()
+    syncFov()
     local ui=state.ui
     local light=ui.on and not ui.dark
     local color=ui.on and ui.primary or violet
@@ -684,11 +712,12 @@ paint=function()
         end
         return box
     end
-    local function rows(box,x,items,key,previewChange)
-        local data=state[key]
-        local disabled=(key=="game" or key=="world" or key=="ui") and not data.on
+    local function rows(box,x,items,key,previewChange,shared)
+        local data=shared or state[key]
+        local cold=(key=="game" or key=="world" or key=="ui") and not data.on
         for _,info in ipairs(items) do
             local title,field,kind,cy=info[1],info[2],info[3],info[4]
+            local disabled=cold or (info[8] and not info[8](data)) or false
             local row=hit(box,title,5,cy-54-12.5,225,25,5)
             local value=data[field]
             local txtCol=disabled and fg:Lerp(pane,.6) or fg
@@ -714,7 +743,9 @@ paint=function()
                 if not disabled then row.Activated:Connect(function()
                     if kind=="mode" then change(not value)
                     elseif field=="reset" then
-                        if key=="config" then
+                        if shared then
+                            for k,v in pairs(defaultAim()) do shared[k]=v end
+                        elseif key=="config" then
                             menu.key="Home" menu.size=80 ECHELLE_MAX=.8 adjust()
                         elseif key=="ui" then
                             -- Remise à zéro sur place : les trois profils partagent cette table.
@@ -800,12 +831,9 @@ paint=function()
     end
     if section==1 then
         local a=panel(117,"COMBAT","Knife Duels",1,state.game)
-        local b=panel(360,"CONTROLS","Keyboard and mouse",1)
+        local b=panel(360,"AIMBOT","Auto-aim inside the FOV circle",3,aim)
         rows(a,117,combat,"game")
-        for i,text in ipairs(controls) do
-            label(b,"Commande",text,14,44+31*(i-1),206,20,12,fg,false)
-            if i<#controls then line(b,14,72+31*(i-1),220,72+31*(i-1),edge,.55,3,.95) end
-        end
+        rows(b,360,aimOptions,"aim",syncFov,aim)
     elseif section==2 then
         local a=panel(117,"ESP Settings","Configure player visuals",2,state.esp)
         local b=panel(360,"ESP Preview","",6)
@@ -842,8 +870,79 @@ paint=function()
     if body then body:Destroy() end
     body=nextBody
 end
+
+-- Visée : cible la partie choisie du joueur le plus proche du centre, à l'intérieur du cercle FOV.
+local rayParams=RaycastParams.new()
+local function aimPart(char,e)
+    if e.part=="Head" then return char:FindFirstChild("Head") end
+    if e.part=="Torso" then
+        return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+    end
+    for _,name in ipairs({"LeftLeg","RightLeg","LeftFoot","RightFoot","LeftLowerLeg","RightLowerLeg"}) do
+        local part=char:FindFirstChild(name)
+        if part then return part end
+    end
+end
+local function hostile(p,e)
+    if not e.ignoreTeam then return true end
+    local me=Players.LocalPlayer
+    return me.Neutral or p.Neutral or me.TeamColor~=p.TeamColor
+end
+local function pickTarget(e)
+    local cam=workspace.CurrentCamera
+    if not cam then return nil end
+    local me=Players.LocalPlayer
+    local origin=cam.CFrame.Position
+    local center=canvas.AbsoluteSize/2
+    rayParams.FilterType=Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances=me.Character and {me.Character} or {}
+    local best,bestDist
+    for _,p in ipairs(Players:GetPlayers()) do
+        local char=p.Character
+        local hum=char and char:FindFirstChildOfClass("Humanoid")
+        local part=p~=me and char and hum and hum.Health>0 and hostile(p,e) and aimPart(char,e)
+        if part then
+            local v,onScreen=cam:WorldToViewportPoint(part.Position)
+            local dist=(V(v.X,v.Y)-center).Magnitude
+            local clear=not e.los
+            if not clear then
+                local hit=workspace:Raycast(origin,part.Position-origin,rayParams)
+                clear=not hit or hit.Instance:IsDescendantOf(char)
+            end
+            if onScreen and clear and dist<=e.fov and (not bestDist or dist<bestDist) then best,bestDist=char,dist end
+        end
+    end
+    return best
+end
+local function aimHeld(e)
+    if e.activation=="Always" then return true end
+    if e.activation=="Left Click" then return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end
+    return e.key~="None" and UIS:IsKeyDown(Enum.KeyCode[e.key]) or false
+end
+local function moveToward(char,e,dt)
+    local cam=char and workspace.CurrentCamera
+    local part=cam and aimPart(char,e)
+    if not part then return end
+    local target=CFrame.lookAt(cam.CFrame.Position,part.Position,cam.CFrame.UpVector)
+    local alpha=e.smooth==0 and 1 or 1-math.exp(-dt/(e.smooth*.006))
+    cam.CFrame=cam.CFrame:Lerp(target,alpha)
+end
+local function stepAim(dt)
+    local e=aim
+    local target=e.on and not main.Visible and aimHeld(e) and pickTarget(e) or nil
+    local col=target and rgb(57,250,146) or (page().ui.on and page().ui.primary or violet)
+    if fovStroke.Color~=col then fovStroke.Color=col end
+    if target then moveToward(target,e,dt) end
+end
+RunService:BindToRenderStep("SDAim",Enum.RenderPriority.Camera.Value+1,stepAim)
+connect(UIS.InputBegan,function(input,processed)
+    -- Sans lissage, la caméra est placée dès l'appui pour que le lancer parte sur la cible.
+    if processed or input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+    if aim.on and aim.activation=="Left Click" and aim.smooth==0 and not main.Visible then moveToward(pickTarget(aim),aim,0) end
+end)
 screen.Destroying:Connect(function()
     currentRender=currentRender+1
+    RunService:UnbindFromRenderStep("SDAim")
     for _,c in ipairs(external) do c:Disconnect() end
     clearCache()
     if rig then rig.model:Destroy() rig=nil end
