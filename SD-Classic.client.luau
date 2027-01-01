@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-01.18"}
+    models={},clones={},hidden={},version="2027-01-01.19"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2543,6 +2543,59 @@ function solver.point(part,char,e,origin,g)
     end
     return point
 end
+-- Vitesse du couteau lue dans la configuration du jeu, jamais supposée. Le relevé du
+-- 1er janvier 2027 montre ReplicatedStorage.Shared avec KnifeConfig et AimAssistConfig :
+-- si ces modules exposent une vitesse de lancer, c'est la vraie valeur, et elle vaut mieux
+-- qu'un curseur réglé à l'oeil. Tout est imprimé, y compris quand rien n'est trouvé.
+function solver.readSpeed(log)
+    local shared=game:GetService("ReplicatedStorage"):FindFirstChild("Shared")
+    if not shared then
+        if log then log("Shared introuvable dans ReplicatedStorage") end
+        return nil
+    end
+    local best,bestKey
+    for _,moduleName in ipairs({"KnifeConfig","AimAssistConfig","FXConfig"}) do
+        local module=shared:FindFirstChild(moduleName)
+        if module and module:IsA("ModuleScript") then
+            local ok,data=pcall(require,module)
+            if ok and type(data)=="table" then
+                if log then log(moduleName.." lu :") end
+                local shown=0
+                local function walk(node,prefix,depth)
+                    if depth>3 then return end
+                    for key,value in pairs(node) do
+                        local path=prefix..tostring(key)
+                        if type(value)=="number" then
+                            if log and shown<40 then
+                                shown=shown+1
+                                log(string.format("  %-46s %s",path,tostring(value)))
+                            end
+                            local flat=tostring(key):lower()
+                            local speedish=flat:find("speed") or flat:find("velocity")
+                            -- Une vitesse de lancer plausible : au-delà de la marche, en
+                            -- deçà de l'absurde. Hors de cette plage, on ne retient rien.
+                            if speedish and value>=10 and value<=2000 and not best then
+                                best,bestKey=value,moduleName.."."..path
+                            end
+                        elseif type(value)=="table" then
+                            walk(value,path..".",depth+1)
+                        end
+                    end
+                end
+                pcall(walk,data,"",1)
+            elseif log then
+                log(moduleName.." : require a echoue")
+            end
+        elseif log then
+            log(moduleName.." : absent")
+        end
+    end
+    if log then
+        log(best and string.format("vitesse retenue : %s = %s",bestKey,tostring(best))
+            or "aucune vitesse de lancer trouvee dans ces modules")
+    end
+    return best,bestKey
+end
 local function moveToward(char,e,dt,snap)
     local cam=char and workspace.CurrentCamera
     local part=cam and aimPart(char,e)
@@ -3161,6 +3214,21 @@ loadConfig()
 if not pcall(print,"[SD] SD-Classic charge  ·  build "..changer.version) then
     pcall(warn,"[SD] SD-Classic charge  ·  build "..changer.version)
 end
+-- Vitesse du couteau : lue une fois au chargement dans la configuration du jeu. Elle ne
+-- remplace jamais un réglage que tu as posé toi-même, elle ne comble que le zéro initial.
+task.spawn(function()
+    changer.say("--- vitesse du couteau, lecture de la configuration du jeu ---")
+    local ok,speed,key=pcall(solver.readSpeed,changer.say)
+    if ok and speed then
+        if (aim.speed or 0)==0 then
+            aim.speed=math.clamp(math.floor(speed+.5),0,400)
+            changer.say(string.format("Knife Speed rempli a %d depuis %s",aim.speed,tostring(key)))
+        else
+            changer.say(string.format("Knife Speed deja regle a %d, config laissee de cote",aim.speed))
+        end
+    end
+    changer.flush()
+end)
 -- Relecture périodique : toutes les voies de modification sont couvertes sans toucher
 -- à chaque gestionnaire, et l'écriture n'a lieu que si le contenu a changé.
 task.spawn(function()
