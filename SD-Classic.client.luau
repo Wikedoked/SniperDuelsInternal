@@ -1835,6 +1835,10 @@ RunService:BindToRenderStep("SDEsp",Enum.RenderPriority.Last.Value,stepEsp)
 -- pendant qu'on tourne la tête, il le fait sur une matrice propre et la déformation est
 -- reposée ensuite. Last.Value + 5 pour passer après les liaisons faites à Last.Value.
 RunService:BindToRenderStep("SDStretch",Enum.RenderPriority.Last.Value+5,stepStretch)
+-- Le script de caméra du jeu écrit son CFrame après toutes les liaisons RenderStep, et seulement
+-- quand on tourne la tête : c'est pour ça que la déformation tenait à l'arrêt et sautait dès
+-- qu'on tournait. On repasse donc une fois en toute fin d'étape de rendu, après lui.
+connect(RunService.RenderStepped,function() stepStretch() end)
 applyMiscOnce()
 screen.Destroying:Connect(function()
     RunService:UnbindFromRenderStep("SDEsp")
