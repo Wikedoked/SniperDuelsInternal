@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.26"}
+    models={},clones={},hidden={},version="2027-01-02.27"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2260,7 +2260,9 @@ paint=function()
             local y=silent.on and 132 or 44
             line2(y,"Hooks",silent.on and (hooked and "installed" or "not installed") or "off",
                 (silent.on and hooked) and rgb(57,250,146) or muted)
-            line2(y+28,"Mouse.Hit",silent.hookmouse and "on" or "off")
+            line2(y+28,"Mouse.Hit",silent.hookmouse
+                and (silentState.indexHooked and "on" or "on, needs reload") or "off",
+                (silent.hookmouse and not silentState.indexHooked) and rgb(255,178,122) or nil)
             line2(y+56,"Raycast",silent.hookray and "on" or "off")
             line2(y+84,"Remotes",silent.hookremote and "on" or "off")
             line2(y+112,"Remote name",silent.remote=="" and "any" or silent.remote)
@@ -2860,7 +2862,8 @@ local function silentPick()
     end
     return best
 end
-local silentState={hooked=false,logging=false,seen={},dead=false,pickFrame=-1,picked=nil,mouse=nil}
+local silentState={hooked=false,indexHooked=false,logging=false,seen={},dead=false,
+    pickFrame=-1,picked=nil,mouse=nil}
 -- Cible mise en cache pour la frame en cours. silentPick balaie tous les joueurs et tire
 -- des rayons ; le hook __index est appelé à chaque lecture de propriété du jeu, et un scan
 -- complet par lecture gelait le client. Un scan par frame au maximum.
@@ -2943,6 +2946,11 @@ installSilent=function()
         local oldNamecall=mt.__namecall
         local oldIndex=mt.__index
         mt.__namecall=newc(function(self,...)
+            -- Sortie immédiate quand il n'y a rien à faire. Ce hook voit tous les appels de
+            -- méthode du jeu : tant que le silent aim est au repos et que rien n'enregistre,
+            -- il ne doit coûter qu'une lecture de champ, pas un appel à getnamecallmethod,
+            -- qui est la partie chère chez la plupart des executeurs.
+            if not (silentState.logging or silentReady()) then return oldNamecall(self,...) end
             -- checkcaller avant getnamecallmethod : le test le moins cher passe en premier,
             -- et il écarte tous les appels venant de nos propres scripts.
             if checkc and checkc() then return oldNamecall(self,...) end
@@ -3020,10 +3028,15 @@ installSilent=function()
             end
             return oldNamecall(self,...)
         end)
-        -- __index est appelé pour CHAQUE lecture de propriété de CHAQUE instance du jeu.
-        -- Tout ce qui est cher doit venir après le test le plus sélectif. Ordre : la clé
-        -- d'abord, ce qui écarte la quasi-totalité des appels en une comparaison de chaîne,
-        -- puis le réglage, puis l'identité de la souris, et seulement ensuite le balayage.
+        -- __index n'est remplacé QUE si Hook Mouse Hit est demandé. Ce hook voit chaque
+        -- lecture de propriété de chaque instance du jeu — des dizaines de milliers par
+        -- seconde — et les faire passer par une fermeture Lua suffit à figer le client,
+        -- quel que soit le filtre qu'on met dedans. Sans ce réglage, la métatable garde
+        -- son __index d'origine et le jeu tourne à sa vitesse normale.
+        -- Tout ce qui est cher vient après le test le plus sélectif : la clé d'abord, ce
+        -- qui écarte la quasi-totalité des appels en une comparaison de chaîne, puis le
+        -- réglage, puis l'identité de la souris, et seulement ensuite le balayage.
+        if silent.hookmouse then
         mt.__index=newc(function(self,key)
             if key=="Hit" or key=="Target" then
                 if silent.hookmouse and silentReady()
@@ -3047,6 +3060,8 @@ installSilent=function()
             end
             return oldIndex(self,key)
         end)
+        silentState.indexHooked=true
+        end
         setro(mt,true)
     end)
     if not ok then return "error:"..tostring(err) end
