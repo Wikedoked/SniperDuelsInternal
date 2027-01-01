@@ -505,7 +505,10 @@ local function drawPreview(parent,e,text,accent)
     slot.AnchorPoint=V(0,0)
     slot.ScaleType=Enum.ScaleType.Fit
     slot.ZIndex=3
-    if IMAGE_PERSONNAGE~="" or not template then slot.Image=IMAGE_PERSONNAGE end
+    -- Image fournie, sinon celle du modele, sinon l'avatar du joueur local.
+    local image=IMAGE_PERSONNAGE
+    if image=="" and template and template:IsA("ImageLabel") then image=template.Image end
+    slot.Image=image~="" and image or ("rbxthumb://type=Avatar&id="..Players.LocalPlayer.UserId.."&w=420&h=420")
     slot.Parent=parent
     if not e.on then return end
     if e.name and NOM_PERSONNAGE~="" then
