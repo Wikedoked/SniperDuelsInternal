@@ -8,7 +8,7 @@ local TOUCHE_MENU = Enum.KeyCode.Home
 local TOUCHE_SECONDAIRE = Enum.KeyCode.Insert
 local ECHELLE_MAX = 0.8 -- Grille de 1200 × 960 pixels. 0.8 = menu à 960 × 768 sur un grand écran, réduction proportionnelle en dessous.
 -- Réglages du menu, communs aux trois profils. La page CONFIG les modifie.
-local menu={key="Home",size=80}
+local menu={key="Home",size=80,silentReset=""}
 local IMAGE_LOGO = "" -- Facultatif. Vide = logo intégré.
 -- Source relancée après un téléport, quand l'exécuteur expose queue_on_teleport.
 local LOADER_URL = "https://raw.githubusercontent.com/Wikedoked/SniperDuelsInternal/main/SD-Classic.client.luau"
@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.27"}
+    models={},clones={},hidden={},version="2027-01-02.28"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2258,8 +2258,14 @@ paint=function()
                 label(stage,"Valeur",value,100,y,120,18,12,tint or muted,false,right)
             end
             local y=silent.on and 132 or 44
-            line2(y,"Hooks",silent.on and (hooked and "installed" or "not installed") or "off",
+            line2(y,"Hooks",silent.on and (hooked and
+                ((silentState.targeted or 0)>0
+                    and (silentState.targeted.." remotes, targeted")
+                    or "metatable") or "not installed") or "off",
                 (silent.on and hooked) and rgb(57,250,146) or muted)
+            if silent.on and not hooked and silentState.why~="" then
+                line2(y+168,"Why",tostring(silentState.why),rgb(255,178,122))
+            end
             line2(y+28,"Mouse.Hit",silent.hookmouse
                 and (silentState.indexHooked and "on" or "on, needs reload") or "off",
                 (silent.hookmouse and not silentState.indexHooked) and rgb(255,178,122) or nil)
@@ -2862,7 +2868,7 @@ local function silentPick()
     end
     return best
 end
-local silentState={hooked=false,indexHooked=false,logging=false,seen={},dead=false,
+local silentState={hooked=false,indexHooked=false,logging=false,seen={},dead=false,targeted=0,why="",
     pickFrame=-1,picked=nil,mouse=nil}
 -- Cible mise en cache pour la frame en cours. silentPick balaie tous les joueurs et tire
 -- des rayons ; le hook __index est appelé à chaque lecture de propriété du jeu, et un scan
@@ -2932,8 +2938,80 @@ local function redirectArgs(args,count,target)
     end
     return false
 end
+-- Accroche ciblée. Le relevé montre ReplicatedStorage.CombatNet avec huit remotes, et le
+-- jeu emballe son réseau dans Packages.net : détourner la métatable fait passer tout le
+-- jeu par une fermeture Lua et suffit à figer le client. On ne détourne donc que la
+-- méthode FireServer de ces remotes-là, ce qui ne coûte rien au reste.
+function silentState.installTargeted()
+    local hookfn=capability(function() return hookfunction end,
+        function() return replaceclosure end,
+        function() return hookfunc end)
+    local newc=capability(function() return newcclosure end)
+    if not hookfn then return "no hookfunction" end
+    local net=game:GetService("ReplicatedStorage"):FindFirstChild("CombatNet")
+    if not net then return "no CombatNet" end
+    local count=0
+    for _,obj in ipairs(net:GetDescendants()) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+            local method=obj:IsA("RemoteEvent") and "FireServer" or "InvokeServer"
+            local original
+            local replacement=function(self,...)
+                if silentState.dead or not silent.on or main.Visible then
+                    return original(self,...)
+                end
+                -- Filtre par nom si tu en as posé un, sur les caractères imprimables.
+                local keep=silent.remote==""
+                if not keep then
+                    local okName,name=pcall(function() return self.Name end)
+                    keep=okName and silentState.plain(name)==silentState.plain(silent.remote)
+                end
+                if keep and silent.hookremote then
+                    local target=silentState.target()
+                    if target then
+                        local args=table.pack(...)
+                        if redirectArgs(args,args.n,target) then
+                            return original(self,table.unpack(args,1,args.n))
+                        end
+                    end
+                end
+                if silentState.logging then
+                    local okName,name=pcall(function() return self.Name end)
+                    local key=okName and name or tostring(self)
+                    if not silentState.seen[key] then
+                        silentState.seen[key]=true
+                        local packed=table.pack(...)
+                        local kinds={}
+                        for i=1,packed.n do
+                            kinds[i]=i..":"..typeof(packed[i]).."="..tostring(packed[i])
+                        end
+                        changer.say(method.." -> "..silentState.escape(key)
+                            .."  "..table.concat(kinds,"  "))
+                    end
+                end
+                return original(self,...)
+            end
+            local ok=pcall(function()
+                original=hookfn(obj[method],newc and newc(replacement) or replacement)
+            end)
+            if ok and original then count=count+1 end
+        end
+    end
+    if count==0 then return "no remote hooked" end
+    silentState.hooked=true
+    silentState.targeted=count
+    return "ok"
+end
 installSilent=function()
     if silentState.hooked then return "already" end
+    -- Voie ciblée d'abord. Elle ne touche pas à la métatable, donc elle ne coûte rien au
+    -- reste du jeu. La métatable n'est essayée que si elle échoue.
+    local targeted=silentState.installTargeted()
+    if targeted=="ok" then return "ok" end
+    silentState.why=targeted
+    -- La métatable n'est plus installée d'office. Elle fait passer tout le jeu par une
+    -- fermeture Lua, ce qui fige ce client : elle n'est tentée que si tu demandes
+    -- explicitement Hook Mouse Hit, la seule fonction qui en a réellement besoin.
+    if not silent.hookmouse then return "targeted failed: "..targeted end
     local getraw=capability(function() return getrawmetatable end)
     local setro=capability(function() return setreadonly end)
     local newc=capability(function() return newcclosure end)
@@ -3535,6 +3613,14 @@ presetDelete=function(name)
     presetsWrite()
 end
 loadConfig()
+-- Le silent aim repart coupé, une fois, au passage à cette version. Les accroches
+-- installées d'office figeaient ce client, et une config enregistrée avec silent.on à vrai
+-- rejouait le gel à chaque lancement sans que rien dans le menu ne l'explique.
+if silent.on and menu.silentReset~="2027-01-02.28" then
+    silent.on=false
+    silent.hookmouse=false
+    menu.silentReset="2027-01-02.28"
+end
 -- Bannière de chargement : elle dit quelle version tourne, et elle sert de test de console.
 -- Rien ici, c'est que ta console n'affiche ni print ni warn, et le relevé se lira alors
 -- dans SD-Classic.dump.txt.
