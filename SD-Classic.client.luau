@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    version="2027-01-01.12"}
+    version="2027-01-01.13"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1289,9 +1289,22 @@ function changer.dump(reason)
             local children=root:GetChildren()
             table.insert(summary,string.format("%s %d",label:sub(1,2),#children))
             changer.say(string.format("%s : %d enfants",label,#children))
+            -- Deux niveaux : le premier relevé ne montrait que des dossiers de service, et
+            -- les modèles sont dedans. Un conteneur qui porte des pièces est signalé.
             for i,obj in ipairs(children) do
-                if i>30 then changer.say("  ... et "..(#children-30).." autres") break end
-                changer.say(string.format("  %-34s %s",obj.Name,obj.ClassName))
+                if i>40 then changer.say("  ... et "..(#children-40).." autres") break end
+                local inner=""
+                if obj:IsA("Folder") or obj:IsA("Model") then
+                    local kids=obj:GetChildren()
+                    local names={}
+                    for j,kid in ipairs(kids) do
+                        if j>10 then table.insert(names,"...") break end
+                        local mark=kid:IsA("Model") or kid:IsA("MeshPart") or kid:IsA("Part")
+                        table.insert(names,kid.Name..(mark and "*" or ""))
+                    end
+                    if #kids>0 then inner="  ["..#kids.."] "..table.concat(names,", ") end
+                end
+                changer.say(string.format("  %-34s %-14s%s",obj.Name,obj.ClassName,inner))
             end
         else
             changer.say(label.." : absent")
