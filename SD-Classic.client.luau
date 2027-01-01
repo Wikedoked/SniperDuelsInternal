@@ -695,6 +695,39 @@ local function banner(parent,name,x,y,w,h,color,accent)
     return f
 end
 local currentRender=0
+-- Configs nommées. Le magasin et ces fonctions sont définis plus bas, avec la persistance :
+-- paint() tourne après, donc les références sont déjà résolues au premier dessin.
+local presetSelected
+local presetRefresh,presetSave,presetApply,presetRename,presetDelete
+local function askName(title,initial,accept)
+    local w,h=300,120
+    local box=popup(150,170,w,h)
+    label(box,"Titre",title,14,10,w-28,18,12,white,true)
+    local field=new("TextBox",box,{Name="Saisie",Position=off(14,36),Size=off(w-28,26),
+        BackgroundColor3=rgb(22,16,26),BorderSizePixel=0,ClearTextOnFocus=false,
+        Text=initial or "",PlaceholderText="nom de la config",TextColor3=white,
+        PlaceholderColor3=rgb(128,118,134),Font=Enum.Font.BuilderSans,TextSize=round(12*1.6),
+        TextXAlignment=Enum.TextXAlignment.Left,ZIndex=12,ClipsDescendants=true,AutoLocalize=false})
+    corner(field,4)
+    new("UIPadding",field,{PaddingLeft=UDim.new(0,12)})
+    new("UIStroke",field,{Color=rgb(89,61,93),Thickness=1})
+    local function submit()
+        local value=(field.Text:gsub("^%s*(.-)%s*$","%1"))
+        if value=="" then return end
+        dismiss()
+        accept(value)
+    end
+    local ok=corner(hit(box,"Valider",14,h-40,132,28,12),4)
+    ok.BackgroundColor3=rgb(100,50,118) ok.BackgroundTransparency=0
+    ok.Text="OK" ok.TextColor3=white ok.TextSize=19 ok.Font=Enum.Font.BuilderSansBold
+    ok.Activated:Connect(submit)
+    local cancel=corner(hit(box,"Annuler",154,h-40,132,28,12),4)
+    cancel.BackgroundColor3=rgb(54,40,60) cancel.BackgroundTransparency=0
+    cancel.Text="Cancel" cancel.TextColor3=white cancel.TextSize=17 cancel.Font=Enum.Font.BuilderSans
+    cancel.Activated:Connect(dismiss)
+    field.FocusLost:Connect(function(enter) if enter then submit() end end)
+    task.defer(function() if field.Parent then field:CaptureFocus() end end)
+end
 paint=function()
     currentRender=currentRender+1
     local rev=currentRender
@@ -930,6 +963,61 @@ paint=function()
             ECHELLE_MAX=menu.size/100
             adjust()
         end)
+        local b=panel(360,"CONFIGS","Saved presets",4)
+        local listBox=new("ScrollingFrame",b,{Name="Liste",Position=off(8,46),Size=off(218,248),
+            BackgroundColor3=bg,BackgroundTransparency=.25,BorderSizePixel=0,ZIndex=4,
+            ScrollBarThickness=4,ScrollBarImageColor3=color,CanvasSize=UDim2.new(),
+            AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y})
+        corner(listBox,radius+1)
+        new("UIListLayout",listBox,{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder})
+        new("UIPadding",listBox,{PaddingTop=UDim.new(0,8),PaddingBottom=UDim.new(0,8),
+            PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,8)})
+        local saved=presetRefresh()
+        if #saved==0 then
+            local empty=label(listBox,"Valeur","Aucune config enregistrée",0,0,200,26,11,muted,false,center)
+            empty.ZIndex=5
+        end
+        for i,entry in ipairs(saved) do
+            local chosen=entry==presetSelected
+            local row=hit(listBox,"Config",0,0,200,26,6)
+            row.LayoutOrder=i
+            row.BackgroundColor3=chosen and color or pane
+            row.BackgroundTransparency=chosen and .55 or 1
+            corner(row,radius)
+            label(row,"Nom",entry,10,0,182,26,12,chosen and fg or muted,chosen)
+            row.Activated:Connect(function() presetSelected=entry paint() end)
+        end
+        local function action(x,y,w,title,tint,handler)
+            local btn=corner(hit(b,title,x,y,w,28,6),radius+1)
+            btn.BackgroundColor3=tint
+            btn.BackgroundTransparency=0
+            btn.Text=title btn.TextColor3=white btn.TextSize=17 btn.Font=Enum.Font.BuilderSansBold
+            btn.Activated:Connect(handler)
+            return btn
+        end
+        action(8,304,106,"Create",rgb(100,50,118),function()
+            askName("Nom de la nouvelle config","",function(value)
+                presetSave(value) presetSelected=value paint()
+            end)
+        end)
+        action(120,304,106,"Inject",rgb(46,102,84),function()
+            if presetSelected then presetApply(presetSelected) paint() end
+        end)
+        action(8,338,106,"Rename",rgb(62,48,72),function()
+            if not presetSelected then return end
+            askName("Nouveau nom",presetSelected,function(value)
+                presetRename(presetSelected,value) presetSelected=value paint()
+            end)
+        end)
+        action(120,338,106,"Delete",rgb(118,44,52),function()
+            if not presetSelected then return end
+            presetDelete(presetSelected) presetSelected=nil paint()
+        end)
+        action(8,372,218,"Overwrite Selected",rgb(46,36,54),function()
+            if not presetSelected then return end
+            presetSave(presetSelected) paint()
+        end)
+        label(b,"Valeur",presetSelected and ("Selected  ·  "..presetSelected) or "No selection",8,404,218,16,11,muted,false,center)
     end
     nextBody.Parent=main
     if body then body:Destroy() end
@@ -1365,11 +1453,8 @@ local function readStored()
     local held=rawget(_G,"SD_CLASSIC_CONFIG")
     return type(held)=="string" and held or nil
 end
-local function loadConfig()
-    local raw=readStored()
-    if not raw then return false end
-    local ok,data=pcall(function() return Http:JSONDecode(raw) end)
-    if not ok or type(data)~="table" then return false end
+local function applyConfigData(data)
+    if type(data)~="table" then return false end
     restoreInto(aim,data.aim)
     restoreInto(menu,data.menu)
     restoreInto(pages[1].ui,data.ui)
@@ -1381,6 +1466,13 @@ local function loadConfig()
     ECHELLE_MAX=menu.size/100
     return true
 end
+local function loadConfig()
+    local raw=readStored()
+    if not raw then return false end
+    local ok,data=pcall(function() return Http:JSONDecode(raw) end)
+    if not ok then return false end
+    return applyConfigData(data)
+end
 local lastSaved
 local function storeConfig()
     local ok,encoded=pcall(function() return Http:JSONEncode(captureConfig()) end)
@@ -1388,6 +1480,60 @@ local function storeConfig()
     lastSaved=encoded
     _G.SD_CLASSIC_CONFIG=encoded
     if canStore then pcall(fnWrite,FICHIER_CONFIG,encoded) end
+end
+-- Configs nommées, dans leur propre fichier. Indépendantes de la config courante, qui reste
+-- celle que le menu écrit en continu.
+local FICHIER_PRESETS="SD-Classic.presets.json"
+local presets={}
+local function presetsRead()
+    local raw
+    if canStore then
+        local ok,exists=pcall(fnIsFile,FICHIER_PRESETS)
+        if ok and exists then
+            local ok2,text=pcall(fnRead,FICHIER_PRESETS)
+            if ok2 and type(text)=="string" and #text>0 then raw=text end
+        end
+    end
+    if not raw then
+        local held=rawget(_G,"SD_CLASSIC_PRESETS")
+        if type(held)=="string" then raw=held end
+    end
+    if not raw then return end
+    local ok,data=pcall(function() return Http:JSONDecode(raw) end)
+    if ok and type(data)=="table" then presets=data end
+end
+local function presetsWrite()
+    local ok,encoded=pcall(function() return Http:JSONEncode(presets) end)
+    if not ok then return end
+    _G.SD_CLASSIC_PRESETS=encoded
+    if canStore then pcall(fnWrite,FICHIER_PRESETS,encoded) end
+end
+presetsRead()
+presetRefresh=function()
+    local names={}
+    for name in pairs(presets) do table.insert(names,name) end
+    table.sort(names)
+    return names
+end
+presetSave=function(name)
+    presets[name]=captureConfig()
+    presetsWrite()
+end
+presetApply=function(name)
+    if not applyConfigData(presets[name]) then return end
+    adjust()
+    syncFov()
+    storeConfig()
+end
+presetRename=function(old,new)
+    if old==new or presets[old]==nil then return end
+    presets[new]=presets[old]
+    presets[old]=nil
+    presetsWrite()
+end
+presetDelete=function(name)
+    presets[name]=nil
+    presetsWrite()
 end
 loadConfig()
 -- Relecture périodique : toutes les voies de modification sont couvertes sans toucher
