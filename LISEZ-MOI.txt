@@ -1,6 +1,8 @@
 SD CLASSIC  •  MENU LUAU
 
-L’écran d’accueil est Enemies → ESP. Tu dois voir le logo SD, les boutons
+Au lancement, le bouton « SD · HOME » apparaît en haut à gauche.
+Appuie sur Home (Début, ↖) ou clique sur le bouton pour ouvrir Enemies → ESP.
+Tu dois voir le logo SD, les boutons
 Combat, ESP et World à gauche, puis ESP Settings et ESP Preview côte à côte.
 Le cadre violet reste vide avec une jauge à 84 % et une distance de 25 m.
 
@@ -11,14 +13,15 @@ INSTALLATION DU MODÈLE DANS ROBLOX STUDIO
    est le ScreenGui complet nommé SD_Classic, avec ses deux enfants.
 3. En mode édition, ApercuStudio montre le menu avec une échelle de 62,5 %.
    Tu peux adapter cette échelle via ApercuStudio > Menu > UIScale.
-4. Lance Jouer (F5). Le LocalScript SD_Menu remplace l’aperçu par la version
-   interactive. La fenêtre se centre et s’adapte à l’espace disponible.
+4. Lance Jouer (F5). Le LocalScript SD_Menu remplace l’aperçu par le bouton
+   « SD · HOME ». À l’ouverture, la fenêtre se centre et s’adapte à l’écran.
 
 INSTALLATION AVEC LE SCRIPT SEUL
 
 Si tu choisis cette méthode, laisse le modèle de côté. Crée un LocalScript
 dans StarterPlayer > StarterPlayerScripts et colle le contenu complet de
-SD-Classic.client.luau. Lance Jouer (F5).
+SD-Classic.client.luau. Une ligne qui déclare simplement une URL ne lance rien.
+Lance Jouer (F5) et clique sur « SD · HOME » ou appuie sur Home.
 
 Les deux méthodes chargent le même code. Installe une seule copie.
 L’écran « Player / État » appartient à un autre script. Il ne fait pas partie
@@ -36,8 +39,10 @@ AJOUTER TON PERSONNAGE
 COMMANDES
 
 • Déplace la fenêtre en faisant glisser le logo ou la zone libre du bandeau.
-• Utilise Inser pour masquer et rouvrir le menu. Le petit trait en haut à
-  droite apparaît au survol ou sur écran tactile. Le bouton SD rouvre le menu.
+• Home et Inser ouvrent ou réduisent le menu. La touche Home est aussi
+  appelée Début ou ↖. Ferme le chat avant d’utiliser un raccourci.
+• Le trait en haut à droite réduit le menu. Il apparaît au survol ou sur
+  écran tactile. Le bouton « SD · HOME » permet de rouvrir le menu.
 • Clique sur une ligne pour changer son état. Fais glisser les valeurs
   numériques. Valide les couleurs en cliquant sur Apply.
 • Les onglets Enemies, Teammates et Self ont des réglages indépendants.
