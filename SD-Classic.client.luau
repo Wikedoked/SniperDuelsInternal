@@ -436,7 +436,7 @@ local function drawPreview(parent,e,text,accent)
         startPointer(view,function(start)
             local base=rigAngle
             return function(pos)
-                rigAngle=base+(pos.X-start.X)*.8
+                rigAngle=base+(pos.X-start.X)*.3
                 if model.Parent then placeRig(model,current.pivot) end
             end
         end)
