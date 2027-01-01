@@ -508,6 +508,13 @@ local overlays={
     {"Glow","glow","toggle",431},{"Reset Settings","reset","button",460}
 }
 local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview Distance","meters","number",461,1,300,"%d m"}}
+-- COMBAT : réglages affichés seulement, ils n'agissent pas sur le jeu.
+local combat={
+    {"Master Volume","volume","number",112,0,100,"%d%%"},{"Max FPS","fps","number",141,30,240,"%d FPS"},
+    {"Mouse Sensitivity","sens","number",170,1,10,"%d"},
+    {"Show Controls Reminder","controls","toggle",200},{"Show Round Counter","rounds","toggle",229},
+    {"First To","first","list",259,{"5","6"}},{"Reset Settings","reset","button",300}
+}
 local controls={"Left click  ·  Quick attack","Right click  ·  Heavy attack","C or Left Ctrl  ·  Crouch",
     "Left Shift  ·  Sprint, slide","F  ·  Inspect the knife","Left Ctrl + H  ·  Hide the HUD"}
 local visuals={
@@ -792,8 +799,9 @@ paint=function()
         end
     end
     if section==1 then
-        panel(117,"COMBAT","Knife Duels",1)
+        local a=panel(117,"COMBAT","Knife Duels",1,state.game)
         local b=panel(360,"CONTROLS","Keyboard and mouse",1)
+        rows(a,117,combat,"game")
         for i,text in ipairs(controls) do
             label(b,"Commande",text,14,44+31*(i-1),206,20,12,fg,false)
             if i<#controls then line(b,14,72+31*(i-1),220,72+31*(i-1),edge,.55,3,.95) end
