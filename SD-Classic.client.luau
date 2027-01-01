@@ -287,7 +287,7 @@ local function initial()
         world={on=true,hour=19,stars=true,count=115,sun=true,size=20,sky=rgb(117,71,204),
             horizon=rgb(255,145,189),fog=18,weather="Clear",mountains=true,trees=true,reflections=true},
         -- quality, fps et zoom à 0 veulent dire « ne touche à rien », pas « zéro ».
-        misc={on=false,fov=70,fovmode="Vertical",aspect="Off",zoom=0,firstperson=false,
+        misc={on=false,fov=70,fovmode="Vertical",width=100,zoom=0,firstperson=false,
             quality=0,fps=0,fullbright=false,nofog=false,ambient=128}
     }
 end
@@ -592,7 +592,7 @@ local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview D
 local miscOptions={
     {"Field of View","fov","number",112,30,120,"%d"},
     {"FOV Mode","fovmode","list",141,{"Vertical","Diagonal","MaxAxis"}},
-    {"Resolution","aspect","list",170,{"Off","4:3","16:10","16:9"}},
+    {"Screen Width","width","number",170,50,100,"%d%%"},
     {"Camera Distance","zoom","number",199,0,128,"%d"},
     {"Force First Person","firstperson","toggle",228},
     {"Graphics Quality","quality","number",257,0,21,"%d"},
@@ -603,8 +603,15 @@ local miscOptions={
     {"Reset Settings","reset","button",402}
 }
 -- Roblox dérive l'aspect du rendu de la fenêtre : aucun script client ne peut étirer
--- l'image. Ces barres réduisent la zone de jeu au format voulu, sans déformer les modèles.
-local aspectRatios={["4:3"]=4/3,["16:10"]=1.6,["16:9"]=16/9}
+-- l'image. Le curseur rétrécit ou élargit la zone jouable en continu, sans déformer
+-- les modèles. Les repères servent à nommer le rapport obtenu.
+local knownRatios={{4/3,"4:3"},{1.6,"16:10"},{16/9,"16:9"},{1.25,"5:4"},{2,"2:1"}}
+local function ratioName(r)
+    for _,entry in ipairs(knownRatios) do
+        if math.abs(r-entry[1])<=.02 then return entry[2] end
+    end
+    return string.format("%.2f : 1",r)
+end
 local function aspectBar(name)
     return new("Frame",canvas,{Name=name,BackgroundColor3=rgb(0,0,0),BorderSizePixel=0,
         BackgroundTransparency=0,ZIndex=0,Visible=false,AnchorPoint=V(0,0)})
@@ -651,21 +658,16 @@ local function applyMisc()
             local mode=Enum.FieldOfViewMode[m.fovmode]
             if mode and cam.FieldOfViewMode~=mode then cam.FieldOfViewMode=mode end
         end)
-        local ratio=aspectRatios[m.aspect]
-        if ratio then
-            local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
-            local bar=math.max(0,(vw-vh*ratio)/2)
-            if bar<1 then
-                barLeft.Visible=false barRight.Visible=false
-            else
-                barLeft.Position=UDim2.fromOffset(0,0)
-                barLeft.Size=UDim2.fromOffset(round(bar),round(vh))
-                barRight.Position=UDim2.fromOffset(round(vw-bar),0)
-                barRight.Size=UDim2.fromOffset(round(bar)+1,round(vh))
-                barLeft.Visible=true barRight.Visible=true
-            end
-        else
+        local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
+        local bar=math.max(0,vw*(100-math.clamp(m.width,50,100))/200)
+        if bar<1 then
             barLeft.Visible=false barRight.Visible=false
+        else
+            barLeft.Position=UDim2.fromOffset(0,0)
+            barLeft.Size=UDim2.fromOffset(round(bar),round(vh))
+            barRight.Position=UDim2.fromOffset(round(vw-bar),0)
+            barRight.Size=UDim2.fromOffset(round(bar)+1,round(vh))
+            barLeft.Visible=true barRight.Visible=true
         end
     end
     local me=Players.LocalPlayer
@@ -1161,35 +1163,52 @@ paint=function()
         label(b,"Valeur",presetSelected and ("Selected  ·  "..presetSelected) or "No selection",8,404,218,16,11,muted,false,center)
     else
         local m=state.misc
+        -- Déclaré avant rows : le curseur rafraîchit la lecture pendant qu'on le tire.
+        local refreshReadouts
         local a=panel(117,"MISC","Client tweaks",7,m)
         rows(a,117,miscOptions,"misc",function()
             applyMisc()
             applyMiscOnce()
+            if refreshReadouts then refreshReadouts() end
         end,m)
         local b=panel(360,"CLIENT","Applied values",7)
-        local cam=workspace.CurrentCamera
-        local function readout(y,name,value)
+        local values={}
+        local function readout(y,name)
             label(b,"Nom",name,14,y,120,18,12,fg,false)
-            label(b,"Valeur",value,100,y,120,18,12,muted,false,right)
+            values[name]=label(b,"Valeur","",100,y,120,18,12,muted,false,right)
         end
-        local window=cam and (round(cam.ViewportSize.X).." x "..round(cam.ViewportSize.Y)) or "unknown"
-        local playable=window
-        if m.on and cam and aspectRatios[m.aspect] then
-            local vh=cam.ViewportSize.Y
-            local wanted=math.min(cam.ViewportSize.X,vh*aspectRatios[m.aspect])
-            playable=round(wanted).." x "..round(vh)
+        readout(48,"Window")
+        readout(76,"Playable area")
+        readout(104,"Aspect")
+        readout(132,"Field of view")
+        readout(160,"Camera distance")
+        readout(188,"Graphics quality")
+        readout(216,"FPS cap")
+        readout(244,"Fullbright")
+        readout(272,"Fog")
+        refreshReadouts=function()
+            local cam=workspace.CurrentCamera
+            local window,playable,shape="unknown","unknown","window"
+            if cam then
+                local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
+                window=round(vw).." x "..round(vh)
+                local kept=m.on and vw*math.clamp(m.width,50,100)/100 or vw
+                playable=round(kept).." x "..round(vh)
+                if vh>0 then shape=ratioName(kept/vh) end
+            end
+            values["Window"].Text=window
+            values["Playable area"].Text=playable
+            values["Aspect"].Text=shape
+            values["Field of view"].Text=m.on and (m.fov.." deg  ·  "..m.fovmode) or "game default"
+            values["Camera distance"].Text=(m.on and m.firstperson) and "first person"
+                or ((m.on and m.zoom>0) and (m.zoom.." studs") or "game default")
+            values["Graphics quality"].Text=(m.on and m.quality>0) and ("level "..m.quality) or "automatic"
+            values["FPS cap"].Text=(m.on and m.fps>0) and (m.fps.." fps") or "unchanged"
+            values["Fullbright"].Text=(m.on and m.fullbright) and ("on  ·  "..m.ambient) or "off"
+            values["Fog"].Text=(m.on and m.nofog) and "removed" or "game default"
         end
-        readout(48,"Window",window)
-        readout(76,"Playable area",playable)
-        readout(104,"Resolution",m.on and m.aspect or "Off")
-        readout(132,"Field of view",m.on and (m.fov.." deg  ·  "..m.fovmode) or "game default")
-        readout(160,"Camera distance",(m.on and m.firstperson) and "first person"
-            or ((m.on and m.zoom>0) and (m.zoom.." studs") or "game default"))
-        readout(188,"Graphics quality",(m.on and m.quality>0) and ("level "..m.quality) or "automatic")
-        readout(216,"FPS cap",(m.on and m.fps>0) and (m.fps.." fps") or "unchanged")
-        readout(244,"Fullbright",(m.on and m.fullbright) and ("on  ·  "..m.ambient) or "off")
-        readout(272,"Fog",(m.on and m.nofog) and "removed" or "game default")
-        local note=label(b,"Valeur","Roblox renders at the window aspect and gives a client script no way to stretch it. Resolution crops the play area to the ratio; Field of View and FOV Mode are what widen or narrow the view. For a truly stretched 4:3, resize the Roblox window itself.",14,304,206,110,11,muted,false)
+        refreshReadouts()
+        local note=label(b,"Valeur","Roblox renders at the window aspect and gives a client script no way to stretch it. Screen Width crops the play area, drag it left to narrow and right to widen. Field of View and FOV Mode change how much of the world fits in that area. For a truly stretched 4:3, resize the Roblox window itself.",14,304,206,110,11,muted,false)
         note.TextWrapped=true
     end
     nextBody.Parent=main
