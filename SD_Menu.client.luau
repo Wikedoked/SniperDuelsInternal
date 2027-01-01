@@ -4,6 +4,8 @@
 -- Avec le script seul : renseigner IMAGE_PERSONNAGE pour le remplacer, sinon l'avatar local est utilisé.
 local IMAGE_PERSONNAGE = "" -- Exemple de format : "rbxassetid://123456789". Vide = avatar du joueur local.
 local NOM_PERSONNAGE = ""
+local NOM_PROFIL = "" -- Vide = pseudo du joueur dans la barre latérale.
+local ROLE_PROFIL = "" -- Vide = "Owner" si le joueur possède le jeu, sinon "Member".
 local TOUCHE_MENU = Enum.KeyCode.Insert
 local ECHELLE_MAX = 4/3
 local IMAGE_LOGO = "" -- Facultatif. Vide = monogramme SD intégré.
@@ -238,10 +240,10 @@ local tabs={"Enemies","Teammates","Self"}
 local cats={"Combat","ESP","World"}
 local tab,section=1,1
 local function page() return pages[(tab-1)*3+section] end
-local template=script:FindFirstChild("Personnage")
-local old=pg:FindFirstChild("SD_Menu_V3")
+local template=script and script:FindFirstChild("Personnage") or nil
+local old=pg:FindFirstChild("HUD")
 if old then old:Destroy() end
-local screen=new("ScreenGui",pg,{Name="SD_Menu_V3",ResetOnSpawn=false,DisplayOrder=12,
+local screen=new("ScreenGui",pg,{Name="HUD",ResetOnSpawn=false,DisplayOrder=12,
     IgnoreGuiInset=false,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
 local canvas=frame(screen,"Canvas",0,0,1,1,white,1)
 canvas.Size=empty
@@ -274,6 +276,7 @@ local body=frame(main,"Interface",0,0,600,480,white,1)
 local currentPopup,drag,listen
 local paint
 local function dismiss()
+    drag=nil
     if currentPopup then currentPopup:Destroy() currentPopup=nil end
 end
 local function toggleWindow()
@@ -441,11 +444,11 @@ end
 local function drawPreview(parent,e,text,accent)
     local cx=117.5
     local function box(x,y,w,h,tint,layer,transparency)
-        return frame(parent,"Overlay",x,y-54,w,h,tint,transparency,layer)
+        return frame(parent,"Overlay",x,y,w,h,tint,transparency,layer)
     end
     if e.on and e.glow then halo(parent,cx,212,105,e.color,1) end
     oval(parent,cx,343,158,14,accent,2,1,.65)
-    if e.on and e.fill then box(cx-86,130,172,270,e.color,2,.81) end
+    if e.on and e.fill then box(cx-86,76,172,270,e.color,2,.81) end
     -- Emplacement personnel. Affiche l'avatar du joueur local, sauf image personnalisée fournie.
     local slot=template and template:IsA("ImageLabel") and template:Clone() or Instance.new("ImageLabel")
     slot.Name="Personnage"
@@ -455,43 +458,45 @@ local function drawPreview(parent,e,text,accent)
     slot.AnchorPoint=V(0,0)
     slot.ScaleType=Enum.ScaleType.Fit
     slot.ZIndex=3
-    slot.Image=IMAGE_PERSONNAGE~="" and IMAGE_PERSONNAGE or ("rbxthumb://type=Avatar&id="..Players.LocalPlayer.UserId.."&w=420&h=420")
+    local image=IMAGE_PERSONNAGE
+    if image=="" and template and template:IsA("ImageLabel") then image=template.Image end
+    slot.Image=image~="" and image or ("rbxthumb://type=Avatar&id="..Players.LocalPlayer.UserId.."&w=420&h=420")
     slot.Parent=parent
     if not e.on then return end
     if e.name then
         local name=NOM_PERSONNAGE~="" and NOM_PERSONNAGE or Players.LocalPlayer.DisplayName
         label(parent,"Nom",name,6,51,223,18,13,text,true,center)
     end
-    if e.distance then label(parent,"Distance",e.meters.." m",4,350,227,16,11,text,false,center) end
+    if e.distance then label(parent,"Distance",e.meters.." m",4,372,227,16,11,text,false,center) end
     if e.hp then
-        box(cx-95,129,5,272,black,4)
-        box(cx-94,130,3,270,rgb(61,56,62),5)
+        box(cx-95,75,5,272,black,4)
+        box(cx-94,76,3,270,rgb(61,56,62),5)
         local h=2.7*e.health
-        box(cx-94,400-h,3,h,rgb(255,73,71):Lerp(rgb(57,250,146),e.health/100),6)
+        box(cx-94,346-h,3,h,rgb(255,73,71):Lerp(rgb(57,250,146),e.health/100),6)
     end
     local c,t=e.color,e.thickness
-    local function stroke(a,b,x,y) line(parent,a,b-54,x,y-54,c,t,6) end
+    local function stroke(a,b,x,y) line(parent,a,b,x,y,c,t,6) end
     if e.box then
         local full=e.style=="Full"
         for _,k in ipairs({-1,1}) do
             for _,s in ipairs({-1,1}) do
-                local x,y=cx+k*86,265+s*135
+                local x,y=cx+k*86,211+s*135
                 stroke(x-k*(full and 86 or 28),y,x+k*t/2,y)
                 stroke(x,y-s*(full and 135 or 31),x,y)
             end
         end
     end
     if e.skeleton then
-        stroke(cx,199,cx,296)
+        stroke(cx,145,cx,242)
         oval(parent,cx,131,28,28,c,6,t)
         for _,k in ipairs({-1,1}) do
-            stroke(cx,221,cx+61*k,221)
-            stroke(cx+61*k,221,cx+61*k,296)
-            stroke(cx,296,cx+20*k,302)
-            stroke(cx+20*k,302,cx+20*k,384)
+            stroke(cx,167,cx+61*k,167)
+            stroke(cx+61*k,167,cx+61*k,242)
+            stroke(cx,242,cx+20*k,248)
+            stroke(cx+20*k,248,cx+20*k,330)
         end
     end
-    if e.tracer then stroke(cx,423,cx,393) end
+    if e.tracer then stroke(cx,369,cx,339) end
 end
 
 local themes={None=violet,Orchid=rgb(166,122,255),Frost=rgb(94,199,255),Rose=rgb(255,89,140),Amber=rgb(255,166,64)}
@@ -505,13 +510,13 @@ local options={
     {"Jump","jump","bind",434},{"Crouch","crouch","bind",462}
 }
 local visuals={
-    {"Change color theme","dark","mode",112},{"Primary Color","primary","color",139},
-    {"Enable Dark Mode","dark","toggle",167},{"UI Themes","theme","list",198,{"None","Orchid","Frost","Rose","Amber"}},
-    {"Enable Low Latency Mode","latency","toggle",230},{"Packet Rate","rate","number",257,0,250,"%d ms"},
-    {"Enable Network Diagnostics","network","toggle",285},{"Enable Debug Mode","debug","toggle",313},
-    {"Clear Cache","clear","button",341},{"Log Level","log","list",371,{"Error","Warning","Info","Debug"}},
-    {"Accent Color","accent","color",400},{"Rounded Corners","rounded","toggle",429},
-    {"Corner Radius","radius","number",457,0,12,"%d px"}
+    {"Enable Dark Mode","dark","toggle",112},{"Primary Color","primary","color",141},
+    {"UI Themes","theme","list",172,{"None","Orchid","Frost","Rose","Amber"}},
+    {"Enable Low Latency Mode","latency","toggle",203},{"Packet Rate","rate","number",231,0,250,"%d ms"},
+    {"Enable Network Diagnostics","network","toggle",259},{"Enable Debug Mode","debug","toggle",287},
+    {"Clear Cache","clear","button",315},{"Log Level","log","list",345,{"Error","Warning","Info","Debug"}},
+    {"Accent Color","accent","color",374},{"Rounded Corners","rounded","toggle",403},
+    {"Corner Radius","radius","number",431,0,12,"%d px"}
 }
 local overlays={
     {"Enable ESP","on","toggle",112},{"Box","box","toggle",141},{"Box Style","style","list",170,{"Full","Corners"}},
@@ -535,6 +540,7 @@ local function popup(x,y,w,h)
     currentPopup=hit(main,"Fermer",0,0,600,480,80)
     currentPopup.Activated:Connect(dismiss)
     local box=corner(frame(currentPopup,"Options",math.clamp(x,4,596-w),math.clamp(y,4,476-h),w,h,rgb(34,24,39),0,2),5)
+    box.Active=true
     new("UIStroke",box,{Color=rgb(89,61,93),Thickness=1})
     return box
 end
@@ -665,8 +671,10 @@ paint=function()
     corner(frame(side,"Cape",18,402,16,13,fg,0,3),5)
     oval(side,26,405,14,14,fg,4) oval(side,26,406,11,11,black,5)
     for _,k in ipairs({-1,1}) do line(side,26+k,407,26+3.4*k,405,color,1.3,6) end
-    label(side,"Profil","oni",47,395,61,14,12,fg,true)
-    label(side,"Rôle","Moderator",47,408,64,13,11,muted,false)
+    local me=Players.LocalPlayer
+    local owner=game.CreatorType==Enum.CreatorType.Player and me.UserId==game.CreatorId
+    label(side,"Profil",NOM_PROFIL~="" and NOM_PROFIL or me.DisplayName,47,395,61,14,12,fg,true)
+    label(side,"Rôle",ROLE_PROFIL~="" and ROLE_PROFIL or (owner and "Owner" or "Member"),47,408,64,13,11,muted,false)
 
     local function panel(x,title,subtitle,symbol,config)
         local box=corner(frame(body,title,x,54,235,421,pane,0,3),radius+2)
@@ -709,6 +717,7 @@ paint=function()
                     for _,s in ipairs({-1,1}) do
                         oval(row,112.5+s*53,12.5,7.6,7.6,txtCol,4)
                         oval(row,114+s*53,11.5,7,7,pane,5)
+                        if (s<0)~=value then oval(row,112.5+s*53,12.5,4,4,color,6) end
                     end
                 end
                 local caption=label(row,"Libellé",title,0,0,225,25,11,kind=="button" and valueCol or txtCol,false,center)
@@ -835,5 +844,5 @@ screen.Destroying:Connect(function()
         if s.template then s.template:Destroy() end
     end
 end)
-script.Destroying:Connect(function() if screen.Parent then screen:Destroy() end end)
+if script then script.Destroying:Connect(function() if screen.Parent then screen:Destroy() end end) end
 paint()
