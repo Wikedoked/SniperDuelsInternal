@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-01.14"}
+    models={},clones={},hidden={},version="2027-01-01.15"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1108,12 +1108,36 @@ end
 function changer.visible(obj)
     return obj:IsA("BasePart") and obj.Transparency<1
 end
+-- Choix de la paire d'ancrage. Une pièce qui porte le même nom des deux côtés est la
+-- correspondance la plus sûre : ta lame et le modèle ont tous deux une pièce Main, et c'est
+-- elle qui tient la position et l'orientation réelles du couteau dans ta main. Un ancrage
+-- conventionnel comme VisualOrigin ne vaut que si aucun nom ne correspond, parce que rien
+-- ne garantit qu'il désigne le même point de pivot que Center.
+function changer.anchorPair(host,model)
+    local hostParts={}
+    for _,obj in ipairs(host:GetDescendants()) do
+        if obj:IsA("BasePart") and not hostParts[obj.Name] then hostParts[obj.Name]=obj end
+    end
+    local best,bestScore
+    for _,obj in ipairs(model:GetDescendants()) do
+        if obj:IsA("BasePart") and hostParts[obj.Name] then
+            -- Une MeshPart visible porte la forme, donc la pose : elle prime sur une ancre.
+            local score=(obj:IsA("MeshPart") and 2 or 0)+(obj.Transparency<1 and 1 or 0)
+            if not bestScore or score>bestScore then best,bestScore=obj,score end
+        end
+    end
+    if best then return hostParts[best.Name],best,"name "..best.Name end
+    local h=changer.anchorOf(host)
+    local s=changer.anchorOf(model)
+    if h and s then return h,s,"anchor "..h.Name.."/"..s.Name end
+    return nil,nil,"none"
+end
 function changer.swap(model)
     local host=changer.knifeHost()
     if not host then return 0,"no knife model on your character" end
-    local hostAnchor=changer.anchorOf(host)
-    local srcAnchor=changer.anchorOf(model)
+    local hostAnchor,srcAnchor,how=changer.anchorPair(host,model)
     if not hostAnchor or not srcAnchor then return 0,"no anchor part" end
+    changer.graftHow=how
     -- Masquage des pièces d'origine, avec leur transparence retenue pour le Reset.
     for _,obj in ipairs(host:GetDescendants()) do
         if changer.visible(obj) then
@@ -1528,8 +1552,9 @@ function changer.equip(name,quiet,base)
             if changer.kind=="base" then tag=tag.."  (base model, not the skin)"
             elseif changer.kind=="partial" then tag=tag.."  (name match, check it)" end
         end
-        changer.lastReport=string.format("%d grafted, %d painted (%s)%s%s",grafted,loose+done,
-            changer.wornHow or "-",refused>0 and (", "..refused.." refused") or "",tag)
+        changer.lastReport=string.format("%d grafted on %s, %d painted%s%s",grafted,
+            changer.graftHow or "-",loose+done,
+            refused>0 and (", "..refused.." refused") or "",tag)
     end
     changer.source=nil
     changer.kind=nil
