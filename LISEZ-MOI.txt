@@ -1,65 +1,55 @@
-SD CLASSIC  •  MENU LUAU
+SD MENU V3 • LUAU
+Roblox Studio
 
-Au lancement, le bouton « SD · HOME » apparaît en haut à gauche.
-Appuie sur Home (Début, ↖) ou clique sur le bouton pour ouvrir Enemies → ESP.
-Tu dois voir le logo SD, les boutons
-Combat, ESP et World à gauche, puis ESP Settings et ESP Preview côte à côte.
-Le cadre violet reste vide avec une jauge à 84 % et une distance de 25 m.
+INSTALLATION
 
-INSTALLATION DU MODÈLE DANS ROBLOX STUDIO
+Choisis une seule des deux méthodes.
 
-1. Désactive l’ancien LocalScript du menu si tu en avais déjà mis un.
-2. Importe SD_Menu.rbxmx dans StarterGui. L’objet à placer dans StarterGui
-   est le ScreenGui complet nommé SD_Classic, avec ses deux enfants.
-3. En mode édition, ApercuStudio montre le menu avec une échelle de 62,5 %.
-   Tu peux adapter cette échelle via ApercuStudio > Menu > UIScale.
-4. Lance Jouer (F5). Le LocalScript SD_Menu remplace l’aperçu par le bouton
-   « SD · HOME ». À l’ouverture, la fenêtre se centre et s’adapte à l’écran.
+1. Modèle prêt à importer
+   Dans l’Explorateur de Roblox Studio, place SD_Menu.rbxmx dans StarterPlayer > StarterPlayerScripts.
+   Si le modèle arrive dans Workspace, déplace le LocalScript SD_Menu avec son enfant Personnage dans StarterPlayerScripts.
+   Lance le test avec Jouer (F5).
 
-INSTALLATION AVEC LE SCRIPT SEUL
+2. Source seule
+   Crée un LocalScript dans StarterPlayer > StarterPlayerScripts.
+   Copie le contenu complet de SD_Menu.client.luau puis lance Jouer.
 
-Si tu choisis cette méthode, laisse le modèle de côté. Crée un LocalScript
-dans StarterPlayer > StarterPlayerScripts et colle le contenu complet de
-SD-Classic.client.luau. Une ligne qui déclare simplement une URL ne lance rien.
-Lance Jouer (F5) et clique sur « SD · HOME » ou appuie sur Home.
+PERSONNAGE
 
-Les deux méthodes chargent le même code. Installe une seule copie.
-L’écran « Player / État » appartient à un autre script. Il ne fait pas partie
-de SD Classic. Ses réglages n’ont aucun effet sur l’aperçu du menu.
-
-AJOUTER TON PERSONNAGE
-
-• Avec le modèle, renseigne la propriété Image de SD_Classic > SD_Menu >
-  Personnage. Cette image sert de modèle et devient visible pendant le test.
-• Avec le script seul, renseigne IMAGE_PERSONNAGE en haut du fichier avec
-  l’identifiant de ton image au format rbxassetid://123456789.
-• NOM_PERSONNAGE indique le nom à afficher si l’option Name est activée.
-  Par défaut, le nom et l’image sont vides. Aucun avatar n’est téléchargé.
+L’aperçu central affiche automatiquement l’avatar Roblox du joueur qui ouvre le menu, via rbxthumb (sans connexion HTTP).
+Pour afficher une autre image à la place, ouvre SD_Menu > Personnage dans le modèle et renseigne la propriété Image avec l’identifiant de ton image Roblox.
+Dans la source seule, renseigne IMAGE_PERSONNAGE au début du code pour le même effet.
+Le champ NOM_PERSONNAGE personnalise le texte au-dessus du cadre ; laissé vide, il affiche le pseudo du joueur.
+Dans la barre latérale, le profil affiche ton pseudo et le rôle Owner si tu possèdes le jeu, sinon Member. NOM_PROFIL et ROLE_PROFIL permettent de les remplacer.
+L’image garde ses proportions et se place dans une zone verticale de 176 × 264 unités.
+Pour ajouter ton propre rendu, la fonction drawPreview contient l’emplacement Personnage.
 
 COMMANDES
 
-• Déplace la fenêtre en faisant glisser le logo ou la zone libre du bandeau.
-• Home et Inser ouvrent ou réduisent le menu. La touche Home est aussi
-  appelée Début ou ↖. Ferme le chat avant d’utiliser un raccourci.
-• Le trait en haut à droite réduit le menu. Il apparaît au survol ou sur
-  écran tactile. Le bouton « SD · HOME » permet de rouvrir le menu.
-• Clique sur une ligne pour changer son état. Fais glisser les valeurs
-  numériques. Valide les couleurs en cliquant sur Apply.
-• Les onglets Enemies, Teammates et Self ont des réglages indépendants.
-  Les modifications restent locales à la session et aux aperçus du menu.
+• Déplace la fenêtre en faisant glisser le logo ou la partie libre du bandeau supérieur.
+• Réduis le menu avec le petit trait en haut à droite ou la touche Insert. Le bouton SD le rouvre.
+• Les trois profils Enemies, Teammates et Self ont des réglages indépendants.
+• Clique sur une ligne pour changer son état. Fais glisser les valeurs numériques.
+• Clique sur une couleur et valide avec Apply. Clique à l’extérieur pour annuler.
+• Dans Combat, sélectionne une touche puis utilise Retour arrière ou Suppr pour l’effacer.
+• ESP règle l'aperçu local. World modifie le dessin du paysage dans le panneau droit.
 
-FICHIERS
+AIMBOT
 
-Le logo, les icônes et les reflets sont intégrés. Ressources/SD.png est
-une copie du logo d’origine. SD-Classic-Apercu.png est une simulation à
-1 200 × 960. Les polices et le lissage peuvent varier dans Roblox. Si les
-images modifiables sont indisponibles, les décors utilisent des dégradés.
+Dans Combat, le bouton Aimbot en haut du bandeau ouvre ses réglages ; le bouton General revient aux réglages du jeu et de l'interface.
+• Active Aimbot avec l'interrupteur de l'en-tête du panneau. Le cercle FOV s'affiche au centre de l'écran et devient vert quand une cible est verrouillée.
+• Target Part choisit la partie visée : Head, Torso ou Legs.
+• FOV Radius règle le rayon du cercle en pixels. Une cible est prise seulement si la partie visée se trouve dans le cercle.
+• Smoothing règle la vitesse de la caméra : 0 verrouille immédiatement, une valeur haute suit la cible lentement.
+• Activation : Right Click vise pendant l'appui sur le bouton droit, Left Click sur le bouton gauche, Always vise dès qu'une cible est dans le cercle, Hold Key vise pendant l'appui sur la touche de Aim Key. Right Click est le mode par défaut.
+• Avec Smoothing à 0, la caméra est posée sur la cible dès la frame de l'appui, avant que le lancer parte. Au-dessus de 0, elle y converge en continu tant que le bouton reste tenu.
+• Check Line of Sight ignore les cibles cachées derrière un mur. Skip Teammates ignore les joueurs de la même équipe quand le jeu utilise les équipes Roblox. Show FOV Circle affiche ou masque le cercle.
+• La visée s'arrête tant que le menu est ouvert.
+• La visée déplace la caméra vers la cible la plus proche du centre de l'écran. Elle n'anticipe ni le déplacement de la cible ni le temps de vol du couteau.
+Les réglages de visée sont communs aux trois profils.
 
-La racine et le dossier SD-Classic du dépôt contiennent la même version.
-Ces liens suivent les versions publiées sur la branche main. Les fichiers
-déjà importés dans Studio restent des copies locales.
+Le logo et les reflets sont intégrés au code. Si EditableImage est indisponible, le script affiche une version simplifiée avec des composants d’interface.
+La version PNG du logo est incluse dans le dossier Ressources si tu préfères la publier comme image et renseigner IMAGE_LOGO.
 
-Modèle
-https://github.com/Wikedoked/SniperDuelsInternal/blob/main/SD_Menu.rbxmx
-Source Luau
-https://raw.githubusercontent.com/Wikedoked/SniperDuelsInternal/main/SD-Classic.client.luau
+Les réglages restent locaux pendant la session. Ils ne modifient ni les autres joueurs, ni les paramètres Roblox, ni le monde du jeu.
+Aucune extension, bibliothèque externe, connexion HTTP ou application Windows n’est nécessaire.
