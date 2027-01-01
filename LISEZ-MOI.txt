@@ -49,7 +49,11 @@ Dans Combat, le bouton Aimbot en haut du bandeau ouvre ses réglages ; le bouton
 • Show FOV Circle affiche ou masque le cercle. Le cercle reste visible pendant le réglage même quand l'aimbot est coupé ; il s'atténue alors.
 • La cible verrouillée garde la priorité tant qu'elle reste dans le cercle, pour éviter que la visée saute entre deux joueurs proches du centre.
 • La visée s'arrête tant que le menu est ouvert.
-• La visée déplace la caméra vers la cible la plus proche du centre de l'écran. Elle n'anticipe ni le déplacement de la cible ni le temps de vol du couteau.
+• La visée déplace la caméra vers la cible la plus proche du centre de l'écran.
+• Prediction ajoute une avance fixe en millisecondes, qui compense le retard de l'interpolation réseau sur une cible distante. 80 ms est un point de départ, pas une valeur mesurée.
+• Knife Speed est la vitesse du couteau en studs par seconde. Laissée à 0, le temps de vol n'est pas compensé et la visée reste sur la position lue ; renseignée, la visée avance la cible du temps que la lame met à l'atteindre.
+• Trajectory choisit le modèle du lancer. Camera vise droit depuis la caméra, c'est le comportement d'origine. Camera Arc ajoute la chute du couteau sous la gravité du monde, lue sur workspace.Gravity et sans effet tant que Knife Speed vaut 0. Hand part de la main au lieu de la caméra : en troisième personne la caméra est reculée de plusieurs studs, et viser depuis elle envoie la lame parallèlement au regard, décalée d'autant. Hand Arc cumule les deux.
+• Pour mesurer Knife Speed : place-toi à une distance connue d'un mur, lance, compte le temps avant l'impact. La distance divisée par ce temps donne la vitesse. Commence par Camera, monte Knife Speed jusqu'à ce que les tirs rentrent sur une cible qui court, puis essaie Hand si le décalage restant est latéral et Camera Arc s'il est vertical.
 Les réglages de visée sont communs aux trois profils.
 
 Le logo et les reflets sont intégrés au code. Si EditableImage est indisponible, le script affiche une version simplifiée avec des composants d’interface.

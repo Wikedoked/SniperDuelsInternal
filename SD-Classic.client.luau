@@ -305,8 +305,10 @@ local function page() return pages[(tab-1)*#cats+section] end
 local function defaultAim()
     -- lead : avance de visée en millisecondes. 80 est un point de départ à calibrer, pas une
     -- valeur mesurée sur ton build. speed : vitesse du couteau en studs/s, 0 = non renseignée.
+    -- trajectory : modèle du lancer. Camera = droite depuis la caméra, comportement d'origine.
+    -- Arc ajoute la chute sous workspace.Gravity, Hand part de la main au lieu de la caméra.
     return {on=false,part="Head",fov=120,smooth=0,activation="Right Click",key="None",
-        los=true,ignoreTeam=true,circle=true,lead=80,speed=0}
+        los=true,ignoreTeam=true,circle=true,lead=80,speed=0,trajectory="Camera"}
 end
 local aim=defaultAim()
 local function aimKey(d) return d.activation=="Hold Key" end
@@ -534,6 +536,9 @@ local function drawAimPreview(parent,e,fg,accent)
     end
     label(parent,"Valeur",string.format("FOV %d px   Smoothing %d",e.fov,e.smooth),10,350,214,16,11,fg,false,center)
     label(parent,"Valeur",string.format("%s   ·   Lead %d ms",e.activation,e.lead or 0),10,368,214,16,11,fg,false,center)
+    label(parent,"Valeur",string.format("%s   ·   %s",e.trajectory or "Camera",
+        (e.speed or 0)>0 and ((e.speed or 0).." studs/s") or "speed unset"),
+        10,386,214,16,11,(e.speed or 0)>0 and fg or rgb(255,178,122),false,center)
 end
 local function drawPreview(parent,e,text,accent)
     local cx=117
@@ -787,7 +792,8 @@ local aimOptions={
     {"Show FOV Circle","circle","toggle",344},
     {"Prediction","lead","number",373,0,400,"%d ms"},
     {"Knife Speed","speed","number",402,0,400,"%d studs/s"},
-    {"Reset Settings","reset","button",431}
+    {"Trajectory","trajectory","list",431,{"Camera","Camera Arc","Hand","Hand Arc"}},
+    {"Reset Settings","reset","button",460}
 }
 -- Silent aim. Trois points d'accroche, à cocher selon ce que le jeu utilise réellement.
 local silentOptions={
@@ -1516,35 +1522,125 @@ end
 -- SDAim : sans cet état, le lissage repartirait de la direction du joueur à chaque frame et
 -- se figerait à une fraction du trajet au lieu de converger.
 local aimLook
--- Avance de visée. Le couteau a un temps de vol, et l'état répliqué d'une cible distante est
--- en retard de l'interpolation réseau : viser la position lue fait rater une cible qui saute
--- ou qui court. Aucune vitesse de projectile n'est supposée, les deux durées sont réglables.
-local function leadPosition(part,e,origin)
-    local seconds=(e.lead or 0)/1000
-    if (e.speed or 0)>0 then
-        seconds=seconds+(part.Position-origin).Magnitude/e.speed
+-- Résolution du point de visée. Un seul local : le chunk principal est à une poignée de
+-- registres de la limite de 200 locals, neuf fonctions nommées la dépassaient.
+local solver={hands={"RightHand","Right Arm","LeftHand","Left Arm"},warned=false}
+-- Point de départ du projectile. La lame quitte la main, pas la caméra : en troisième
+-- personne l'écart vaut plusieurs studs, et viser depuis la caméra envoie le couteau
+-- parallèlement au regard, décalé d'autant. C'est le décalage latéral qui reste alors que
+-- le réticule est posé sur la tête.
+function solver.origin(fallback)
+    local char=Players.LocalPlayer.Character
+    if not char then return fallback end
+    for _,name in ipairs(solver.hands) do
+        local part=char:FindFirstChild(name)
+        if part and part:IsA("BasePart") then return part.Position end
     end
-    if seconds<=0 then return part.Position end
+    local root=char:FindFirstChild("HumanoidRootPart")
+    if root then return root.Position end
+    return fallback
+end
+-- Gravité lue sur le monde, jamais supposée. Lecture impossible ou aberrante : pas d'arc,
+-- la visée reste droite et la console le dit une fois.
+function solver.gravity()
+    local ok,g=pcall(function() return workspace.Gravity end)
+    if ok and type(g)=="number" and g==g and g>0 and g<math.huge then return g end
+    if not solver.warned then
+        solver.warned=true
+        warn("[SD] workspace.Gravity illisible : arc balistique desactive, visee droite.")
+    end
+    return nil
+end
+function solver.velocity(part)
     local ok,velocity=pcall(function() return part.AssemblyLinearVelocity end)
     if not ok or typeof(velocity)~="Vector3" then velocity=part.Velocity end
     local size=velocity.Magnitude
-    -- Lecture partielle ou vitesse aberrante : on vise la position brute plutôt que le vide.
-    if size~=size or size==math.huge or size<=0 then return part.Position end
-    local offset=velocity*seconds
-    if offset.Magnitude>50 then offset=offset.Unit*50 end
-    return part.Position+offset
+    -- Lecture partielle ou vitesse aberrante : pas d'avance plutôt qu'une avance dans le vide.
+    if size~=size or size==math.huge then return nil end
+    return velocity
+end
+-- Une cible en l'air tombe pendant le vol du couteau : son déplacement n'est une droite
+-- que quand l'Humanoid est au sol. Le test ne sert qu'à ça, il ne filtre aucune cible.
+function solver.airborne(char)
+    local hum=char:FindFirstChildOfClass("Humanoid")
+    if not hum then return false end
+    local ok,st=pcall(function() return hum:GetState() end)
+    if not ok then return false end
+    return st==Enum.HumanoidStateType.Freefall or st==Enum.HumanoidStateType.Jumping
+end
+-- Élévation du tir tendu qui retombe sur le point : tan(θ) de la solution basse de
+-- h = d·tanθ − g·d²/(2·v²·cos²θ). Hors de portée, pas de solution réelle : rien n'est rendu
+-- et l'appelant garde la visée droite.
+function solver.tan(flat,rise,speed,g)
+    if flat<1e-3 or speed<=0 then return nil end
+    local v2=speed*speed
+    local root=v2*v2-g*(g*flat*flat+2*rise*v2)
+    if root<0 then return nil end
+    return (v2-math.sqrt(root))/(g*flat)
+end
+function solver.finite(v)
+    return v.X==v.X and v.Y==v.Y and v.Z==v.Z
+        and math.abs(v.X)<1e9 and math.abs(v.Y)<1e9 and math.abs(v.Z)<1e9
+end
+-- Point à viser. Trois corrections, toutes neutres à zéro : l'avance fixe (lead, retard de
+-- l'interpolation réseau), le temps de vol (speed), et la chute du couteau pendant ce vol
+-- (trajectoire en Arc). Le temps de vol dépend du point visé, qui dépend du temps de vol :
+-- quatre passes suffisent, l'écart résiduel tombe sous la milliseconde aux portées d'une partie.
+function solver.point(part,char,e,origin,g)
+    local base=(e.lead or 0)/1000
+    local speed=e.speed or 0
+    local velocity=solver.velocity(part)
+    local falling=(g and solver.airborne(char)) and true or false
+    local function moved(t)
+        if not velocity or t<=0 then return part.Position end
+        local offset=velocity*t
+        if falling then offset=offset-Vector3.new(0,.5*g*t*t,0) end
+        -- Garde-fou : une vitesse répliquée aberrante ne doit pas projeter la visée au loin.
+        if offset.Magnitude>200 then offset=offset.Unit*200 end
+        return part.Position+offset
+    end
+    local point=moved(base)
+    if speed>0 then
+        for _=1,4 do
+            local flat=Vector3.new(point.X-origin.X,0,point.Z-origin.Z).Magnitude
+            local travel=(point-origin).Magnitude
+            if g then
+                local tan=solver.tan(flat,point.Y-origin.Y,speed,g)
+                -- Le trajet en cloche est plus long que la corde : le temps de vol suit.
+                if tan then travel=flat*math.sqrt(1+tan*tan) end
+            end
+            point=moved(base+travel/speed)
+        end
+    end
+    if g then
+        local flat=Vector3.new(point.X-origin.X,0,point.Z-origin.Z).Magnitude
+        local tan=solver.tan(flat,point.Y-origin.Y,speed,g)
+        if tan then point=Vector3.new(point.X,origin.Y+flat*tan,point.Z) end
+    end
+    return point
 end
 local function moveToward(char,e,dt,snap)
     local cam=char and workspace.CurrentCamera
     local part=cam and aimPart(char,e)
     if not part then aimLook=nil return end
-    local origin=cam.CFrame.Position
-    local goal=CFrame.lookAt(origin,leadPosition(part,e,origin),cam.CFrame.UpVector)
+    local camPos=cam.CFrame.Position
+    local mode=e.trajectory or "Camera"
+    local arc=mode=="Camera Arc" or mode=="Hand Arc"
+    local fromHand=mode=="Hand" or mode=="Hand Arc"
+    local g=arc and solver.gravity() or nil
+    local origin=fromHand and solver.origin(camPos) or camPos
+    local point=solver.point(part,char,e,origin,g)
+    if not solver.finite(point) then aimLook=nil return end
+    -- Visée depuis la main : la caméra regarde le point translaté de l'écart caméra-main,
+    -- pour que la direction que le jeu lit sur le regard passe bien par la cible.
+    local look=fromHand and (camPos+(point-origin)) or point
+    if (look-camPos).Magnitude<1e-3 then aimLook=nil return end
+    local goal=CFrame.lookAt(camPos,look,cam.CFrame.UpVector)
     if snap or e.smooth==0 then
         aimLook=goal
     else
         -- La caméra suit le joueur : on replace la rotation mémorisée sur la position courante.
-        local from=aimLook and CFrame.new(origin)*(aimLook-aimLook.Position) or cam.CFrame
+        local from=aimLook and CFrame.new(camPos)*(aimLook-aimLook.Position) or cam.CFrame
         aimLook=from:Lerp(goal,math.clamp(1-math.exp(-dt/(e.smooth*.006)),0,1))
     end
     cam.CFrame=aimLook
