@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-01.16"}
+    models={},clones={},hidden={},version="2027-01-01.17"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1086,22 +1086,35 @@ function changer.anchorOf(container)
 end
 -- Le conteneur de ta lame sur le personnage. Le nom relevé d'abord, puis tout modèle qui
 -- porte une pièce au nom d'ancrage connu, jamais une pièce de corps ni un accessoire.
-function changer.knifeHost()
-    local char=Players.LocalPlayer.Character
-    if not char then return nil end
-    for _,obj in ipairs(char:GetDescendants()) do
-        if changer.hostNames[obj.Name] and (obj:IsA("Model") or obj:IsA("Folder")) then
-            return obj
+-- Tous les porteurs de lame, pas un seul. En partie et en entrainement, ce que tu vois
+-- n'est pas forcément EquippedKnife sur le personnage : Assets contient un dossier
+-- Viewmodels, et un viewmodel vit sous la caméra. Greffer sur le seul personnage laissait
+-- donc le couteau d'origine à l'écran dès qu'un viewmodel prenait le relais.
+function changer.knifeHosts()
+    local list,seen={},{}
+    local function consider(obj)
+        if seen[obj] then return end
+        if not (obj:IsA("Model") or obj:IsA("Folder")) then return end
+        if obj:IsA("Accessory") then return end
+        local named=changer.hostNames[obj.Name]
+        local anchored=false
+        for _,kid in ipairs(obj:GetChildren()) do
+            if kid:IsA("BasePart") and changer.anchorNames[kid.Name] then anchored=true break end
+        end
+        if (named or anchored) and changer.looksLikeKnife(obj) then
+            seen[obj]=true
+            table.insert(list,obj)
         end
     end
-    for _,obj in ipairs(char:GetDescendants()) do
-        if (obj:IsA("Model") or obj:IsA("Folder")) and not obj:IsA("Accessory") then
-            for _,kid in ipairs(obj:GetChildren()) do
-                if kid:IsA("BasePart") and changer.anchorNames[kid.Name] then return obj end
-            end
-        end
+    local function sweep(root)
+        if not root then return end
+        pcall(function()
+            for _,obj in ipairs(root:GetDescendants()) do consider(obj) end
+        end)
     end
-    return nil
+    sweep(Players.LocalPlayer.Character)
+    sweep(workspace.CurrentCamera)
+    return list
 end
 -- Pièce visible : quelque chose qu'on voit réellement, par opposition aux ancres et aux
 -- points de VFX que ce jeu met à transparence 1.
@@ -1133,11 +1146,25 @@ function changer.anchorPair(host,model)
     return nil,nil,"none"
 end
 function changer.swap(model)
-    local host=changer.knifeHost()
-    if not host then return 0,"no knife model on your character" end
+    local hosts=changer.knifeHosts()
+    if #hosts==0 then return 0,"no knife model on your character or camera" end
+    local made,notes=0,{}
+    for _,host in ipairs(hosts) do
+        local count,note=changer.swapOne(model,host)
+        made=made+count
+        if note then table.insert(notes,note) end
+    end
+    changer.graftHow=table.concat(notes," + ")
+    return made,(made==0) and "no anchor shared with the model" or nil
+end
+function changer.swapOne(model,host)
     local hostAnchor,srcAnchor,how=changer.anchorPair(host,model)
-    if not hostAnchor or not srcAnchor then return 0,"no anchor part" end
-    changer.graftHow=how
+    if not hostAnchor or not srcAnchor then return 0,nil end
+    -- Greffes déjà posées sur ce porteur : retirées d'abord, sinon chaque réapplication
+    -- empile un jeu de pièces de plus et la lame se dédouble.
+    for _,obj in ipairs(host:GetDescendants()) do
+        if obj.Name:sub(1,3)=="SD_" then pcall(function() obj:Destroy() end) end
+    end
     -- Masquage des pièces d'origine, avec leur transparence retenue pour le Reset.
     for _,obj in ipairs(host:GetDescendants()) do
         if changer.visible(obj) then
@@ -1176,7 +1203,7 @@ function changer.swap(model)
             if ok then made=made+1 end
         end
     end
-    return made,nil
+    return made,(made>0) and (host.Name.."/"..how) or nil
 end
 function changer.unswap()
     local gone=0
@@ -1184,6 +1211,17 @@ function changer.unswap()
         if clone and clone.Parent then pcall(function() clone:Destroy() end) gone=gone+1 end
     end
     changer.clones={}
+    -- Balayage de rattrapage : après un respawn la liste ne contient plus que des instances
+    -- détruites, alors que des greffes d'une passe précédente peuvent encore être en place.
+    -- Le préfixe SD_ n'appartient qu'à nous, rien du jeu ne le porte.
+    for _,host in ipairs(changer.knifeHosts()) do
+        for _,obj in ipairs(host:GetDescendants()) do
+            if obj.Name:sub(1,3)=="SD_" then
+                pcall(function() obj:Destroy() end)
+                gone=gone+1
+            end
+        end
+    end
     for _,saved in ipairs(changer.hidden) do
         if saved.part and saved.part.Parent then
             pcall(function() saved.part.Transparency=saved.transparency end)
