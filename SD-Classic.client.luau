@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-01.15"}
+    models={},clones={},hidden={},version="2027-01-01.16"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1246,13 +1246,24 @@ function changer.watch()
             if not changer.equipped or changer.pending then return end
             if not obj:IsA("BasePart") or changer.body[obj.Name] then return end
             changer.pending=true
-            task.delay(.15,function()
+            -- Plusieurs tentatives espacées : en entrainement comme en partie, le jeu
+            -- reconstruit la lame en plusieurs étapes, et une seule passe à 150 ms tombait
+            -- avant que EquippedKnife soit complet. On s'arrête dès qu'une greffe a pris.
+            task.spawn(function()
+                for _,wait in ipairs({.15,.4,1,2,4}) do
+                    task.wait(wait)
+                    if not changer.equipped then break end
+                    changer.equip(changer.equipped,true)
+                    if (changer.lastGrafted or 0)>0 then break end
+                end
                 changer.pending=false
-                if changer.equipped then changer.equip(changer.equipped,true) end
             end)
         end))
     end
     table.insert(changer.conns,me.CharacterAdded:Connect(function(char)
+        -- Le verrou repart à zéro : un respawn pendant une boucle de rattrapage aurait
+        -- laissé pending à vrai et bloqué toutes les greffes suivantes.
+        changer.pending=false
         hook(char)
         if changer.equipped then
             task.defer(function() changer.equip(changer.equipped,true) end)
@@ -1319,6 +1330,26 @@ end
 function changer.holdsParts(obj)
     return obj:IsA("Model") or obj:IsA("Tool") or obj:IsA("Folder") or obj:IsA("BasePart")
 end
+-- Un couteau n'est pas un personnage. Sans ce filtre, la passe partielle accrochait un
+-- avatar entier : « Hunter Skeleton » trouvait un modèle Skeleton qui était un squelette
+-- animé, et c'est tout le bonhomme qui se greffait sur la main. Trois rejets, dans l'ordre
+-- du moins cher au plus cher.
+changer.notKnife={HumanoidRootPart=true,Head=true,Torso=true,UpperTorso=true,LowerTorso=true}
+function changer.looksLikeKnife(obj)
+    if obj:IsA("BasePart") then return true end
+    if obj:FindFirstChildOfClass("Humanoid") then return false end
+    local parts=0
+    for _,kid in ipairs(obj:GetDescendants()) do
+        if kid:IsA("Humanoid") then return false end
+        if kid:IsA("BasePart") then
+            if changer.notKnife[kid.Name] then return false end
+            parts=parts+1
+            -- Une lame tient en quelques dizaines de pièces. Au-delà, c'est une scène.
+            if parts>40 then return false end
+        end
+    end
+    return parts>0
+end
 -- Trois passes, de la plus sûre à la plus approximative, et le résultat dit toujours
 -- laquelle a répondu. Jamais de promotion silencieuse : un modèle de base n'est pas le skin,
 -- et la fiche l'écrit noir sur blanc plutôt que de te laisser croire que c'est le bon.
@@ -1339,7 +1370,7 @@ function changer.search(name,base)
                 for _,obj in ipairs(root:GetDescendants()) do
                     budget=budget-1
                     if budget<=0 or exact then break end
-                    if changer.holdsParts(obj) then
+                    if changer.holdsParts(obj) and changer.looksLikeKnife(obj) then
                         local key=changer.normalise(obj.Name)
                         if key==wanted then
                             local look=changer.readLook(obj)
@@ -1526,6 +1557,9 @@ function changer.equip(name,quiet,base)
         changer.unswap()
         grafted,why=changer.swap(model)
     end
+    -- Retenu pour la boucle de rattrapage après respawn : elle s'arrête dès qu'une greffe
+    -- a pris, et continue tant que la lame n'est pas encore reconstruite.
+    changer.lastGrafted=grafted
     if done==0 and loose==0 and grafted==0 then
         if not quiet then
             changer.lastReport=(why or "nothing matched on your character")..".  "
