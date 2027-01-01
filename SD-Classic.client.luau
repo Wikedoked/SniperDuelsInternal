@@ -886,7 +886,7 @@ local IMAGES_GANTS={}
 -- relevé, pour qu'une question « quelle version tourne » ait une réponse et pas une
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
-    equipped=nil,originals=nil,conns={},lastReport="",lines={},version="2027-01-01.8"}
+    equipped=nil,originals=nil,conns={},lastReport="",lines={},version="2027-01-01.9"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1187,10 +1187,9 @@ end
 -- Relevé écrit quand rien n'a été trouvé : ce que le client a réellement sous la main.
 -- Sans ça on en serait à deviner où le jeu range ses couteaux, et deviner est interdit ici.
 -- Rend un résumé court, que la fiche affiche même si aucune console n'est visible.
-function changer.dump()
-    changer.lines={}
-    changer.say("releve du "..os.date("%H:%M:%S").."  ·  build "..changer.version)
-    changer.say("aucun modele trouve pour ce couteau. Inventaire du client :")
+function changer.dump(reason)
+    changer.say("--- releve "..os.date("%H:%M:%S").."  ·  build "..changer.version.." ---")
+    changer.say(reason or "inventaire du client :")
     local summary={}
     for _,pair in ipairs({{game:GetService("ReplicatedStorage"),"ReplicatedStorage"},
         {game:GetService("ReplicatedFirst"),"ReplicatedFirst"},
@@ -1227,6 +1226,9 @@ function changer.dump()
         written and "dump.txt written" or "console only")
 end
 function changer.equip(name,quiet,base)
+    -- Trace à chaque clic : un clic qui ne produit aucune ligne est un clic qui n'a pas
+    -- atteint le bouton, et c'est une information, pas un silence.
+    if not quiet then changer.say("Equip "..name.."  (base "..tostring(base)..")") end
     local look=changer.looks[name]
     if not look then
         -- Jamais capturé : on va le chercher dans le jeu avant d'abandonner.
@@ -1245,7 +1247,7 @@ function changer.equip(name,quiet,base)
     end
     if not look then
         if not quiet then
-            changer.lastReport="not found.  "..changer.dump()
+            changer.lastReport="not found.  "..changer.dump("aucun modele trouve pour "..name)
         end
         return false
     end
@@ -1766,6 +1768,12 @@ paint=function()
         -- une fois toutes les cinq secondes. Lecture seule : rien n'est écrit dans le jeu.
         if os.clock()-changer.scanned>5 then
             if changer.harvestImages()>0 then changer.save() end
+        end
+        -- Inventaire une fois par session à l'ouverture de la page, sans rien cliquer : le
+        -- relevé ne doit pas dépendre du bouton que tu trouves ou pas.
+        if not changer.inventoried then
+            changer.inventoried=true
+            changer.dump("inventaire a l ouverture de CHANGER")
         end
         -- Fiche agrandie : photo, identité, et les trois actions locales.
         local function fiche(entry,rarete)
