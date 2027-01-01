@@ -663,23 +663,38 @@ end
 -- En première personne la caméra est collée à la tête. Le module ne reconstruit alors pas
 -- sa base à partir du CFrame courant, et lui rendre une matrice propre ne sert à rien :
 -- ça revient juste à effacer la déformation une frame sur deux.
+-- État de la déformation dans une seule table : le facteur y est un champ et non un local,
+-- pour que cleanCamera puisse l'appeler alors qu'il est écrit plus bas, et parce que le
+-- chunk principal est à quelques registres de la limite de 200 locals.
+-- frames : frames rendues avec la déformation active. lost : celles où la matrice était
+-- redevenue propre au début de la frame suivante, donc rendues sans déformation.
+local stretchState={frames=0,lost=0,conn=nil,busy=false,stop=false}
 local function cleanCamera()
     local cam=workspace.CurrentCamera
     if not cam then return end
     local cf=cam.CFrame
     local look,up=cf.LookVector,cf.UpVector
     if look.Magnitude<1e-4 or up.Magnitude<1e-4 then return end
+    -- Début de frame : la matrice doit encore porter la déformation posée à la fin de la
+    -- précédente. Propre alors que la déformation est active, c'est une frame perdue, et
+    -- c'est exactement ce qui se voit comme un retour à l'image d'origine quand on bouge.
+    if math.abs(stretchState.factor()-1)>=.005 then
+        stretchState.frames=stretchState.frames+1
+        if math.abs(cf.RightVector.Magnitude-1)<.002 then
+            stretchState.lost=stretchState.lost+1
+        end
+    end
     local p=cf.Position
     cam.CFrame=CFrame.lookAt(p,p+look.Unit,up.Unit)
 end
-local function stretchFactor()
+function stretchState.factor()
     local m=pages[1].misc
     if not m.on then return 1 end
     -- Sous 100 l'image est tirée en largeur, au-dessus elle est resserrée. 100 ne touche à rien.
     return math.clamp(m.width,50,150)/100
 end
 local function stepStretch()
-    local factor=stretchFactor()
+    local factor=stretchState.factor()
     if math.abs(factor-1)<.005 then return end
     local cam=workspace.CurrentCamera
     if cam then pcall(stretchCamera,cam,factor,pages[1].misc.stretchmode=="Wide") end
@@ -1419,6 +1434,12 @@ paint=function()
                 stretch=string.format("%d%%  ·  %.2fx narrower",round(factor*100),factor)
             end
             values["Window"].Text=window
+            -- Frames perdues mesurées au début de chaque frame : si ce nombre grimpe pendant
+            -- que tu bouges, un script du jeu écrit la caméra après la réapplication.
+            if stretchState.frames>0 and stretchState.lost>0 then
+                stretch=stretch..string.format("  ·  %.1f%% perdues",
+                    100*stretchState.lost/stretchState.frames)
+            end
             values["Stretch"].Text=stretch
             values["Apparent shape"].Text=shape
             values["Field of view"].Text=m.on and (m.fov.." deg  ·  "..m.fovmode) or "game default"
@@ -2036,13 +2057,32 @@ RunService:BindToRenderStep("SDStretch",Enum.RenderPriority.Last.Value+5,stepStr
 -- Le script de caméra du jeu écrit son CFrame après toutes les liaisons RenderStep, et seulement
 -- quand on tourne la tête : c'est pour ça que la déformation tenait à l'arrêt et sautait dès
 -- qu'on tournait. On repasse donc une fois en toute fin d'étape de rendu, après lui.
-connect(RunService.RenderStepped,function() stepStretch() end)
+-- Les gestionnaires RenderStepped se déclenchent dans l'ordre de connexion, et le module de
+-- caméra du jeu se reconnecte au respawn comme au changement de vue : il passait alors après
+-- nous et effaçait la déformation jusqu'à sa reconnexion suivante, ce qui se voit comme un
+-- retour à l'image d'origine. D'où la reconnexion à chaque frame : elle nous remet en queue
+-- et nous fait repasser après lui dès la frame suivante, quel que soit l'ordre initial.
+function stretchState.requeue()
+    if stretchState.busy then return end
+    stretchState.busy=true
+    stepStretch()
+    if stretchState.conn then stretchState.conn:Disconnect() end
+    stretchState.conn=nil
+    if not stretchState.stop then
+        stretchState.conn=RunService.RenderStepped:Connect(stretchState.requeue)
+    end
+    stretchState.busy=false
+end
+stretchState.conn=RunService.RenderStepped:Connect(stretchState.requeue)
 applyMiscOnce()
 screen.Destroying:Connect(function()
     RunService:UnbindFromRenderStep("SDEsp")
     RunService:UnbindFromRenderStep("SDMisc")
     RunService:UnbindFromRenderStep("SDStretch")
     RunService:UnbindFromRenderStep("SDClean")
+    -- La réapplication se reconnecte elle-même : sans ce drapeau elle survivrait au menu.
+    stretchState.stop=true
+    if stretchState.conn then stretchState.conn:Disconnect() stretchState.conn=nil end
     cleanCamera()
     restoreLighting()
     restoreZoom()
