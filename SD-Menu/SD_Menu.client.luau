@@ -13,6 +13,7 @@ local IMAGE_LOGO = "" -- Facultatif. Vide = monogramme SD intégré.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local Assets = game:GetService("AssetService")
+local RunService = game:GetService("RunService")
 local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
 local rgb, V, off = Color3.fromRGB, Vector2.new, UDim2.fromOffset
 local white, violet = rgb(255,255,255), rgb(232,125,250)
@@ -76,9 +77,6 @@ local function packaged()
     }
 end
 local rawAssets=packaged()
-rawAssets.Icon2={44,44,[[AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABkBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMFTAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABe/+IPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABaf3//9cjAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIj7/////+UtAAAAAAAAAAAAAAAAAAAAAAAAACJgjrnU6/7///zirmACAAAAACvn//+kBQAAAAAAAAAAAAAAAAAAAAAACGTE//////////////////aCAQAAADz/0wAAAAAAAAAAAAAAAAAAAAAAAWHj///////////stYFuXVS7///aUQAAALpOAAAAAAAAAAAAAAAAAAAAABvG/////////9ZuJAAAAAAAAABS7///swsAZQcAAAAAAAAAAAAAAAAAAABG7v///////6g4AAUwMAUAAAAAAAAYvP//2CMEAAAAAAAAAAAAAAAAAAAAd////////9lCCY/d/f39/d2MCQAAAAABmv//8UcAAAAAAAAAAAAAAAAAAZT///////t7BEHg////wMH////gPQAAAAAAi////XoAAAAAAAAAAAAAAAGq///////LKwA6/v////9sb//////+OwAAAAAAgP///4QAAAAAAAAAAAAAhv//////sAQAC+H/////5AwM5//////gCwAAAAAAmv///1UAAAAAAAAAAFX//////6oCAACf//////9FAABR//////+aAAAAAAAI0P//+DUAAAAAAAAu9v////+gAQAAB//////9ZQAAAABv/v////4EAAAAAAAg8v//6h0AAAAACNr/////pAIAAAAo////9UcAAAAAAABM9////yMAAAAAAAB+////0QwAAACZ/////7YCAAAAAEr/2HQWAAAAAAAAAAAXdtv/RAAAAAAAHO7/////QwAARP/////rFQAAAAAAQf/bdBYAAAAAAAAAABd12/9AAAAAAATB/////6MAAAAL0f///3sAAAAAAAAQ////9mIAAAAAAABk+P///wkAAAAEsf/////mDgAAAAAc5///8yMAAAAAAADg/////5oAAAAAof/////cAAAABa///////kQAAAAAAAAu9v//1woAAAAAAHj//////2MAAGj//////3MAABHD//////9jAAAAAAAAAABM/v//rQAAAAAABdj/////9CIm9//////TAwAk2///////hwAAAAAAAAAAAAB5////lgEAAAAAOv//////k5j//////jMAU/P//////6EAAAAAAAAAAAAAAABy/f//pAIAAAAAQeD////Q1f///+A9CpL///////+eAQAAAAAAAAAAAAAAAABE8f//sAUAAAAACY3d/fz//dyKD3Hp////////oQEAAAAAAAAAAAAAAAAAAAAk2///zCMAAAAAAAAFMSwFG37m////////92cAAAAAAAAAAAAAAAAAAAAAAAAOu///9GEAAAAAAAAUXrj+/////////74gAAAAAAAAAAAAAAAAAAAAAAAAAAABUdX//8NXXW+Hy////////////91VAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYn6/////////////////8BhBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA9oseL9///+6tO2i10dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==]]}
-rawAssets.Icon4={44,44,[[AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB7q6BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAy6//+6DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMxf/////FDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADMX//9/f///FDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABLf4CAgIbZ///aHh/Y///ZhoCAgICAgICAgICAgICAgICAf0kAAAAAAAAADv7/////////2hYAABfY/////////////////////////////AoAAAAAAAAL9//////////YFwAAF9j////////////////////////////3CgAAAAAAAAAnfYCAgIbQ///YHx/Y///QhoCAgICAgICAgICAgICAgICAfSQAAAAAAAAAAAAAAAAAAAzF///f3///xQwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzF/////7oMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAy6//+6BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAe6ugcAAAAAAAAAAAAAAAgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIAAAAAAAAAAAAAAAHuroHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADLr//7oMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzF/////8UMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMxf//39///8UMAAAAAAAAAAAAAAAAAABLf4CAgICAgICAgICAgICAgICAhtn//9oeH9j//9mGgICAf0kAAAAAAAAADv7////////////////////////////aFgAAF9j//////////AoAAAAAAAAL9////////////////////////////9gXAAAX2P/////////3CgAAAAAAAAAnfYCAgICAgICAgICAgICAgICAhtD//9gfH9j//9CGgICAfSQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADMX//9/f///FDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADMX/////ugwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADLr//7oHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAAAAAAAAAAAB7q6BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB7q6BwAAAAAAAAAACAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAy6//+6DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMxf/////FDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADMX//9/f///FDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABLf4CAgICAgIbZ///aHh/Y///ZhoCAgICAgICAgICAgICAf0kAAAAAAAAADv7/////////////2hYAABfY/////////////////////////AoAAAAAAAAL9//////////////YFwAAF9j////////////////////////3CgAAAAAAAAAnfYCAgICAgIbQ///YHx/Y///QhoCAgICAgICAgICAgICAfSQAAAAAAAAAAAAAAAAAAAAAAAzF///f3///xQwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzF/////7oMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAy6//+6BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAe6ugcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==]]}
-rawAssets.Icon5={44,44,[[AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA594bAOAAAAAAAAAAAAAAAAAAAAAAAAAAARRXaVrriegE4SAAAAAAAAAAAY0v///4YAAAAAAAAAAAAAAAAAAAAAACeBzP/////////////Jcg4AAAAAIt//////lQAAAAAAAAAAAAAAAAAAAB6h/f//////////////////3zMAABTg//////84AAAAAAAAAAAAAAAAAAB1////////////////////////zQAJy///////owAAAAAAAAAAAAAAAAAUw///////////5VAMNb7//////+EXArX//////7EEAAAAAAAAAAAAAAAAJuH///////////9PAAAAE/P////vJwCZ//////+9BAAAAAAAAAAAAAAAACru/////////////xcAAAAAz////zkAcv//////zgsAAAAAAAAAAAAAAAAX5P/////3zPL/////SwAAAAj2//1OAFH+/////9wTAAAAAAAAAAAAAAAAAMT/////sA4ABqT////KGAADj///aAA4+f/////oHgAAAAAAAAAAAAAAAABj//////8gAAAADfz//////////4YAJO7/////8iwAAAAAAAAAAAAAAAAAD+7//////wAAAAAA3/////////+hABTg//////k8AAAAFUIAAAAAAAAAAAB6////////TAAAADL/////////vQQGzf/////9TgAAABXXpAAAAAAAAAAACOv////////YTj9J0f///////9ELAa7//////2MAAAAT1v/fAAAAAAAAAABU///////////////////////gFQCP//////+CAAAAENH///8RAAAAAAAAAKn/////////////////////7CMAZv//////nAAAAA/N/////zYAAAAAAAAA7v////////////////////82AEr9/////7ECAAAMyP//////UQAAAAAAAB7/////qzgSVOv////////wRwAy9v/////DBgAACsT///////9gAAAAAAAARf////8nAAAAl///////shgAANb/////0w0AAAjA/////////18AAAAAAABU////zwAAAAA//////3UAAAAAK/L//+UXAAAIvf//////////TgAAAAAAAFz/////VwAAAL////9qAABDYwAAOvfvJwAAALf///////////8jAAAAAAAASP/////ymF6+////vgAAcP7/YgAATDUAAAC0////////////3wAAAAAAAAAv//////////////9NADT////+WwAAAAAArf////////////9uAAAAAAAAABX//////////////wkAnv/////qAgAAAKj/////////////tAAAAAAAAAAAANf///////////+6AADU/////2sAAACW/8rAxfb/////4m0AAAAAAAAAAAAAif///////////1gACvz///+IAQAAWJgeAAAAACpAQDoAAAAAAAAAAAAAAAA6///////////ZAAB0///PSQAAACxqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADL/////////zMAAGZcOgAAAABQzgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE3///////9gAAAAAAAAAAAMnf+jAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7//////xIAAAAAAChus/X//5oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJ/T/////xIObt9Xy////////tgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS//////////////////////zAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAav////////////////////88AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARfL//////////////////1oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIqv/////////////////KgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADW3/////////////6wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASYLDe//////ePDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJz0iAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==]]}
 local function decode(str)
     local ok,bytes=pcall(function()
         return game:GetService("EncodingService"):Base64Decode(buffer.fromstring(str))
@@ -187,12 +185,7 @@ local function art(p,name,x,y,w,h,tint,z)
     return copy
 end
 
-local function icon(parent,index,x,y,color,size)
-    local sprite=({[2]="Icon2",[4]="Icon4",[5]="Icon5"})[index]
-    if sprite then
-        size=size or 30
-        return art(parent,sprite,x-size/2,y-size/2,size,size,color,5)
-    end
+local function icon(parent,index,x,y,color)
     local function l(x1,y1,x2,y2,t)
         line(parent,x+x1,y+y1,x+x2,y+y2,color,t or 1.15,5)
     end
@@ -203,10 +196,26 @@ local function icon(parent,index,x,y,color,size)
         circle(0,0,5.3,1.15)
         circle(0,0,1.2)
         for _,k in ipairs({-1,1}) do l(3.6*k,0,8*k,0) l(0,3.6*k,0,8*k) end
+    elseif index==2 then
+        for _,k in ipairs({-1,1}) do
+            local a,b=-7.6,0
+            for i=1,10 do
+                local c=-7.6+1.52*i
+                local d=math.sin(i*math.pi/10)*k*4.55
+                l(a,b,c,d,1.22)
+                a,b=c,d
+            end
+        end
+        circle(0,0,2.1,1.2)
     elseif index==3 then
         circle(0,0,6.1,1.1)
         oval(parent,x,y,5.4,12.2,color,5,1)
         l(-5.4,-2,5.4,-2,1) l(-5.4,2,5.4,2,1)
+    elseif index==4 then
+        for i=-1,1 do l(-6.5,i*4.5,6.5,i*4.5,1) circle(i==0 and 3 or -3,i*4.5,1.7,1) end
+    elseif index==5 then
+        circle(0,0,6,1.2)
+        circle(-3,1,1.1) circle(-2,-2.5,1.1) circle(1.7,-3,1.1) circle(3,3,1.8,1)
     else
         for _,a in ipairs({-1,1}) do for _,b in ipairs({-1,1}) do
             l(3*a,6*b,6*a,6*b) l(6*a,6*b,6*a,3*b)
@@ -232,6 +241,13 @@ local tabs={"Enemies","Teammates","Self"}
 local cats={"Combat","ESP","World"}
 local tab,section=1,1
 local function page() return pages[(tab-1)*3+section] end
+local function defaultAim()
+    return {on=false,part="Head",fov=120,smooth=0,activation="Left Click",key="None",
+        los=true,ignoreTeam=true,circle=true}
+end
+local aim=defaultAim() -- Réglages de visée communs aux trois profils.
+local combat=1 -- 1 = General, 2 = Aimbot.
+local function aimKey(d) return d.activation=="Hold Key" end
 local own=typeof(script)=="Instance" and script or nil
 local template=own and own:FindFirstChild("Personnage") or nil
 local old=pg:FindFirstChild("HUD")
@@ -253,6 +269,13 @@ show.Font=Enum.Font.BuilderSansBold
 show.TextSize=17
 show.Visible=false
 corner(show,7)
+local fovRing=corner(new("Frame",canvas,{Name="FOV",AnchorPoint=V(.5,.5),Position=UDim2.fromScale(.5,.5),
+    Size=off(aim.fov*2,aim.fov*2),BackgroundTransparency=1,BorderSizePixel=0,ZIndex=0}),1000)
+local fovStroke=new("UIStroke",fovRing,{Thickness=1,Color=violet})
+local function syncFov()
+    fovRing.Size=off(aim.fov*2,aim.fov*2)
+    fovRing.Visible=aim.on and aim.circle
+end
 local offset=V(0,0)
 local function adjust()
     local size=canvas.AbsoluteSize
@@ -442,19 +465,7 @@ local function drawPreview(parent,e,text,accent)
     if e.on and e.glow then halo(parent,cx,212,105,e.color,1) end
     oval(parent,cx,343,158,14,accent,2,1,.65)
     if e.on and e.fill then box(cx-86,76,172,270,e.color,2,.81) end
-    -- Emplacement personnel. Affiche l'avatar du joueur local, sauf image personnalisée fournie.
-    local slot=template and template:IsA("ImageLabel") and template:Clone() or Instance.new("ImageLabel")
-    slot.Name="Personnage"
-    slot.BackgroundTransparency=1
-    slot.Position=off(cx-88,79)
-    slot.Size=off(176,264)
-    slot.AnchorPoint=V(0,0)
-    slot.ScaleType=Enum.ScaleType.Fit
-    slot.ZIndex=3
-    local image=IMAGE_PERSONNAGE
-    if image=="" and template and template:IsA("ImageLabel") then image=template.Image end
-    slot.Image=image~="" and image or ("rbxthumb://type=Avatar&id="..Players.LocalPlayer.UserId.."&w=420&h=420")
-    slot.Parent=parent
+    characterSlot(parent)
     if not e.on then return end
     if e.name then
         local name=NOM_PERSONNAGE~="" and NOM_PERSONNAGE or Players.LocalPlayer.DisplayName
@@ -492,6 +503,37 @@ local function drawPreview(parent,e,text,accent)
     if e.tracer then stroke(cx,369,cx,339) end
 end
 
+-- Emplacement personnel. Affiche l'avatar du joueur local, sauf image personnalisée fournie.
+local function characterSlot(parent)
+    local slot=template and template:IsA("ImageLabel") and template:Clone() or Instance.new("ImageLabel")
+    slot.Name="Personnage"
+    slot.BackgroundTransparency=1
+    slot.Position=off(29.5,79)
+    slot.Size=off(176,264)
+    slot.AnchorPoint=V(0,0)
+    slot.ScaleType=Enum.ScaleType.Fit
+    slot.ZIndex=3
+    local image=IMAGE_PERSONNAGE
+    if image=="" and template and template:IsA("ImageLabel") then image=template.Image end
+    slot.Image=image~="" and image or ("rbxthumb://type=Avatar&id="..Players.LocalPlayer.UserId.."&w=420&h=420")
+    slot.Parent=parent
+    return slot
+end
+
+local function drawAimPreview(parent,e,fg,accent)
+    local cx=117.5
+    characterSlot(parent)
+    local zones={Head={92,82,51,46},Torso={88,132,59,106},Legs={96,240,43,103}}
+    for name,z in pairs(zones) do
+        local chosen=e.part==name
+        local f=frame(parent,name,z[1],z[2],z[3],z[4],chosen and accent or fg,chosen and .55 or .9,4)
+        new("UIStroke",f,{Thickness=chosen and 1.5 or 1,Color=chosen and accent or fg,Transparency=chosen and 0 or .5})
+    end
+    if e.circle then oval(parent,cx,211,2*(18+e.fov*.32),2*(18+e.fov*.32),accent,4,1,.25) end
+    label(parent,"Info",string.format("FOV %d px   Smoothing %d",e.fov,e.smooth),6,372,223,16,11,fg,false,center)
+    label(parent,"Mode",e.activation,6,390,223,16,11,fg,false,center)
+end
+
 local themes={None=violet,Orchid=rgb(166,122,255),Frost=rgb(94,199,255),Rose=rgb(255,89,140),Amber=rgb(255,166,64)}
 local options={
     {"Enable Game Mode","mode","toggle",112},{"Use VSync","vsync","toggle",140},
@@ -526,6 +568,17 @@ local scene={
     {"Fog","fog","number",315,0,100,"%d%%"},{"Weather","weather","list",344,{"Clear","Rain","Snow"}},
     {"Mountains","mountains","toggle",373},{"Pine Trees","trees","toggle",402},{"Reflections","reflections","toggle",431},
     {"Reset Settings","reset","button",460}
+}
+local aimOptions={
+    {"Target Part","part","list",112,{"Head","Torso","Legs"}},
+    {"FOV Radius","fov","number",141,10,300,"%d px"},
+    {"Smoothing","smooth","number",170,0,100,"%d"},
+    {"Activation","activation","list",199,{"Left Click","Always","Hold Key"}},
+    {"Aim Key","key","bind",228,nil,nil,nil,aimKey},
+    {"Check Line of Sight","los","toggle",257},
+    {"Skip Teammates","ignoreTeam","toggle",286},
+    {"Show FOV Circle","circle","toggle",315},
+    {"Reset Settings","reset","button",344}
 }
 
 local function popup(x,y,w,h)
@@ -615,6 +668,7 @@ paint=function()
     if hoverCache then hoverCache:Destroy() hoverCache=nil end
     body:ClearAllChildren()
     local state=page()
+    syncFov()
     local ui=state.ui
     local light=ui.on and not ui.dark
     local color=ui.on and ui.primary or violet
@@ -653,7 +707,7 @@ paint=function()
         local b=hit(side,name,6,3.5+32*(i-1),99,29)
         local selected=section==i
         if selected then banner(b,"Side",0,0,99,29,color,accent) end
-        icon(b,i,19,14.5,selected and color:Lerp(white,.2) or muted,27)
+        icon(b,i,19,14.5,selected and color:Lerp(white,.2) or muted)
         local txt=label(b,"Titre",name,34,0,64,29,12,selected and white or muted,selected)
         b.MouseEnter:Connect(function() if not selected then txt.TextColor3=color end end)
         b.MouseLeave:Connect(function() if not selected then txt.TextColor3=muted end end)
@@ -673,7 +727,7 @@ paint=function()
         local box=corner(frame(body,title,x,54,235,421,pane,0,3),radius+2)
         new("UIStroke",box,{Color=edge,Thickness=.7,Transparency=.95})
         local header=banner(box,x==118 and "Left" or "Right",0,0,235,38,color,accent)
-        icon(header,symbol,19,19,color:Lerp(rgb(89,49,94),.25),30)
+        icon(header,symbol,19,19,color:Lerp(rgb(89,49,94),.25))
         label(header,"Titre",title,36,3,config and 160 or 194,19,13,white,true)
         label(header,"SousTitre",subtitle,36,18,config and 160 or 194,16,11,rgb(206,188,207),false)
         if config then
@@ -686,11 +740,12 @@ paint=function()
         end
         return box
     end
-    local function rows(box,x,items,key,previewChange)
-        local data=state[key]
-        local disabled=(key=="game" or key=="world" or key=="ui") and not data.on
+    local function rows(box,x,items,key,previewChange,shared)
+        local data=shared or state[key]
+        local cold=(key=="game" or key=="world" or key=="ui") and not data.on
         for _,info in ipairs(items) do
             local title,field,kind,cy=info[1],info[2],info[3],info[4]
+            local disabled=cold or (info[8] and not info[8](data)) or false
             local row=hit(box,title,5,cy-54-12.5,225,25,5)
             local value=data[field]
             local txtCol=disabled and fg:Lerp(pane,.6) or fg
@@ -716,7 +771,10 @@ paint=function()
                 local caption=label(row,"Libellé",title,0,0,225,25,11,kind=="button" and valueCol or txtCol,false,center)
                 if not disabled then row.Activated:Connect(function()
                     if kind=="mode" then change(not value)
-                    elseif field=="reset" then state[key]=initial()[key] listen=nil paint()
+                    elseif field=="reset" then
+                        if shared then for k,v in pairs(defaultAim()) do shared[k]=v end
+                        else state[key]=initial()[key] end
+                        listen=nil paint()
                     else
                         clearCache()
                         caption.Text="Cache Cleared"
