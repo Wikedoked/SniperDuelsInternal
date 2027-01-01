@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.23"}
+    models={},clones={},hidden={},version="2027-01-02.24"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2556,6 +2556,20 @@ end
 -- Déclaré ici, rempli plus bas : pickTarget a besoin du solveur pour tester le cercle sur
 -- le point réellement visé, et il est écrit avant lui.
 local solver
+-- Cible encore vivante ? La santé seule ne suffit pas : elle est répliquée avec du retard,
+-- et un personnage peut rester en place le temps de son animation de mort. On rejette dès
+-- que l'un des signes est là, pour que le verrou lâche à l'instant du kill et pas une
+-- demi-seconde plus tard sur un cadavre.
+local function aliveTarget(char,hum)
+    if not char or not char.Parent then return false end
+    if not hum or not hum.Parent then return false end
+    if hum.Health<=0 then return false end
+    local ok,state=pcall(function() return hum:GetState() end)
+    if ok and state==Enum.HumanoidStateType.Dead then return false end
+    -- Plus de tête, plus de cible : le jeu démonte le personnage avant de le retirer.
+    if not char:FindFirstChild("Head") then return false end
+    return true
+end
 local locked
 -- Tolérance de perte de vue, en secondes. Un mur qui passe devant la tête pendant deux
 -- frames, un saut derrière une caisse, et la cible redevient visible : lâcher le verrou
@@ -2569,12 +2583,18 @@ local function pickTarget(e,dt)
     -- WorldToViewportPoint rend des coordonnées viewport : le centre doit venir de la caméra,
     -- pas du canvas, sinon l'écart vaut l'inset GUI.
     local center=cam.ViewportSize/2
+    -- Le verrou est relâché dès que sa cible n'est plus valable, sans attendre le balayage :
+    -- tué, déconnecté ou personnage retiré, il ne doit rien en rester.
+    if locked and not aliveTarget(locked,locked:FindFirstChildOfClass("Humanoid")) then
+        locked=nil
+        lockedGrace=0
+    end
     local best,bestDist
     local lockedSeen,lockedDist,lockedBlocked=false,nil,false
     for _,p in ipairs(Players:GetPlayers()) do
         local char=p.Character
         local hum=char and char:FindFirstChildOfClass("Humanoid")
-        local alive=p~=me and char and char.Parent and hum and hum.Health>0
+        local alive=p~=me and aliveTarget(char,hum)
         local part=alive and hostile(p,e) and aimPart(char,e)
         if part then
             -- Le cercle se teste sur le point réellement visé, avance comprise. Testé sur la
@@ -2826,7 +2846,7 @@ local function silentPick()
     for _,p in ipairs(Players:GetPlayers()) do
         local char=p.Character
         local hum=char and char:FindFirstChildOfClass("Humanoid")
-        local alive=p~=me and char and char.Parent and hum and hum.Health>0
+        local alive=p~=me and aliveTarget(char,hum)
         local part=alive and hostile(p,silent) and aimPart(char,silent)
         if part then
             local v,onScreen=cam:WorldToViewportPoint(part.Position)
