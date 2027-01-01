@@ -232,7 +232,8 @@ local tabs={"Enemies","Teammates","Self"}
 local cats={"Combat","ESP","World"}
 local tab,section=1,1
 local function page() return pages[(tab-1)*3+section] end
-local template=script and script:FindFirstChild("Personnage") or nil
+local own=typeof(script)=="Instance" and script or nil
+local template=own and own:FindFirstChild("Personnage") or nil
 local old=pg:FindFirstChild("HUD")
 if old then old:Destroy() end
 local screen=new("ScreenGui",pg,{Name="HUD",ResetOnSpawn=false,DisplayOrder=12,
@@ -836,5 +837,5 @@ screen.Destroying:Connect(function()
         if s.template then s.template:Destroy() end
     end
 end)
-if script then script.Destroying:Connect(function() if screen.Parent then screen:Destroy() end end) end
+if own then own.Destroying:Connect(function() if screen.Parent then screen:Destroy() end end) end
 paint()
