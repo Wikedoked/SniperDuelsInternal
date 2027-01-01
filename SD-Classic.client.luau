@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    version="2027-01-01.11"}
+    version="2027-01-01.12"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1064,6 +1064,39 @@ function changer.wornParts(look,modelName)
     if #byModel>0 then return byModel,"model" end
     return byName,"part names"
 end
+-- Relevé de ce que ton personnage porte réellement. Une seule pièce touchée peut vouloir
+-- dire la bonne pièce, ou une coïncidence de nom sur autre chose : seul ce listing tranche.
+-- Chemin, classe, maillage, et une marque sur celles qui ont été repeintes.
+function changer.wornReport(matched)
+    local char=Players.LocalPlayer.Character
+    if not char then changer.say("pas de personnage") return end
+    local hit={}
+    for _,obj in ipairs(matched or {}) do hit[obj]=true end
+    local function path(obj)
+        local parts,node={},obj
+        for _=1,5 do
+            if not node or node==char then break end
+            table.insert(parts,1,node.Name)
+            node=node.Parent
+        end
+        return table.concat(parts,"/")
+    end
+    local count=0
+    changer.say("pieces portees hors corps :")
+    for _,obj in ipairs(char:GetDescendants()) do
+        if obj:IsA("BasePart") and not changer.body[obj.Name] then
+            count=count+1
+            if count<=60 then
+                local mesh=changer.partMesh(obj)
+                changer.say(string.format("  %s %-40s %-10s %s",
+                    hit[obj] and "*" or " ",path(obj),obj.ClassName,
+                    mesh and mesh~="" and mesh or "-"))
+            end
+        end
+    end
+    if count>60 then changer.say("  ... et "..(count-60).." autres") end
+    changer.say(string.format("total %d pieces hors corps, %d repeintes",count,#(matched or {})))
+end
 -- Réapplication : le serveur recrée l'outil au respawn et au rééquipement, et il le recrée
 -- d'origine. Sans ces deux liaisons l'apparence choisie tiendrait jusqu'au premier respawn.
 function changer.watch()
@@ -1212,6 +1245,28 @@ end
 -- Le relevé part sur trois voies, parce qu'aucune n'est garantie : print et warn pour la
 -- console de l'executeur, et un fichier quand writefile existe. Une console muette ne doit
 -- pas coûter le relevé.
+-- Sortie du journal : fichier quand writefile existe, presse-papiers quand setclipboard
+-- existe. Les deux sont tentées, aucune n'est supposée présente.
+function changer.flush()
+    local text=table.concat(changer.lines,"\n")
+    local written=false
+    if canStore then
+        written=pcall(fnWrite,"SD-Classic.dump.txt",text) and true or false
+    end
+    local copier=capability(function() return setclipboard end,
+        function() return toclipboard end,
+        function() return syn.write_clipboard end)
+    local copied=false
+    if copier then copied=pcall(copier,text) and true or false end
+    local note=(copied and "presse-papiers" or "")
+        ..((copied and written) and " + " or "")
+        ..(written and "SD-Classic.dump.txt" or "")
+    table.insert(changer.lines,"releve dans : "..(note~="" and note or "console seulement"))
+    if not pcall(print,"[SD] releve dans : "..(note~="" and note or "console seulement")) then
+        pcall(warn,"[SD] releve dans : "..(note~="" and note or "console seulement"))
+    end
+    return written,copied
+end
 function changer.say(text)
     table.insert(changer.lines,text)
     -- Une seule ligne par message : print d'abord, warn seulement s'il a échoué. Les deux
@@ -1249,22 +1304,7 @@ function changer.dump(reason)
     else
         changer.say("aucun nom approchant : les modeles ne sont pas repliques au client.")
     end
-    local text=table.concat(changer.lines,"\n")
-    local written=false
-    if canStore then
-        written=pcall(fnWrite,"SD-Classic.dump.txt",text) and true or false
-        changer.say(written and "releve ecrit dans SD-Classic.dump.txt (dossier workspace de ton executeur)"
-            or "writefile a refuse : le releve reste en console")
-    end
-    -- Presse-papiers : la voie la plus courte. Pas de fichier à retrouver, pas de console à
-    -- faire défiler, il n'y a plus qu'à coller.
-    local copier=capability(function() return setclipboard end,
-        function() return toclipboard end,
-        function() return syn.write_clipboard end)
-    local copied=false
-    if copier then copied=pcall(copier,text) and true or false end
-    changer.say(copied and "releve copie dans le presse-papiers : colle-le directement"
-        or "setclipboard indisponible sur cet executeur")
+    local written,copied=changer.flush()
     return string.format("%s  ·  %d near  ·  %s",table.concat(summary," "),#list,
         copied and "copied to clipboard" or (written and "dump.txt written" or "console only"))
 end
@@ -1344,6 +1384,14 @@ function changer.equip(name,quiet,base)
     changer.lastLook=look
     changer.wornHow=how
     changer.watch()
+    -- Relevé systématique, pas seulement à l'échec : une application qui ne touche qu'une
+    -- pièce ou deux a probablement manqué la lame, et seul le listing le dit.
+    if not quiet then
+        changer.say(string.format("modele trouve : %s  ·  reconnaissance : %s",
+            tostring(changer.sourceName),how))
+        changer.wornReport(worn)
+        changer.flush()
+    end
     if not quiet then
         local tag=""
         if changer.source then
