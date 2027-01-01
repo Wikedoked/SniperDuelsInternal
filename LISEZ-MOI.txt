@@ -1,0 +1,41 @@
+SD MENU V3 • LUAU
+Roblox Studio
+
+INSTALLATION
+
+Choisis une seule des deux méthodes.
+
+1. Modèle prêt à importer
+   Dans l’Explorateur de Roblox Studio, place SD_Menu.rbxmx dans StarterPlayer > StarterPlayerScripts.
+   Si le modèle arrive dans Workspace, déplace le LocalScript SD_Menu avec son enfant Personnage dans StarterPlayerScripts.
+   Lance le test avec Jouer (F5).
+
+2. Source seule
+   Crée un LocalScript dans StarterPlayer > StarterPlayerScripts.
+   Copie le contenu complet de SD_Menu.client.luau puis lance Jouer.
+
+PERSONNAGE
+
+L’aperçu central affiche automatiquement l’avatar Roblox du joueur qui ouvre le menu, via rbxthumb (sans connexion HTTP).
+Pour afficher une autre image à la place, ouvre SD_Menu > Personnage dans le modèle et renseigne la propriété Image avec l’identifiant de ton image Roblox.
+Dans la source seule, renseigne IMAGE_PERSONNAGE au début du code pour le même effet.
+Le champ NOM_PERSONNAGE personnalise le texte au-dessus du cadre ; laissé vide, il affiche le pseudo du joueur.
+Dans la barre latérale, le profil affiche ton pseudo et le rôle Owner si tu possèdes le jeu, sinon Member. NOM_PROFIL et ROLE_PROFIL permettent de les remplacer.
+L’image garde ses proportions et se place dans une zone verticale de 176 × 264 unités.
+Pour ajouter ton propre rendu, la fonction drawPreview contient l’emplacement Personnage.
+
+COMMANDES
+
+• Déplace la fenêtre en faisant glisser le logo ou la partie libre du bandeau supérieur.
+• Réduis le menu avec le petit trait en haut à droite ou la touche Insert. Le bouton SD le rouvre.
+• Les trois profils Enemies, Teammates et Self ont des réglages indépendants.
+• Clique sur une ligne pour changer son état. Fais glisser les valeurs numériques.
+• Clique sur une couleur et valide avec Apply. Clique à l’extérieur pour annuler.
+• Dans Combat, sélectionne une touche puis utilise Retour arrière ou Suppr pour l’effacer.
+• ESP règle l’aperçu local. World modifie le dessin du paysage dans le panneau droit.
+
+Le logo et les reflets sont intégrés au code. Si EditableImage est indisponible, le script affiche une version simplifiée avec des composants d’interface.
+La version PNG du logo est incluse dans le dossier Ressources si tu préfères la publier comme image et renseigner IMAGE_LOGO.
+
+Les réglages restent locaux pendant la session. Ils ne modifient ni les autres joueurs, ni les paramètres Roblox, ni le monde du jeu.
+Aucune extension, bibliothèque externe, connexion HTTP ou application Windows n’est nécessaire.
