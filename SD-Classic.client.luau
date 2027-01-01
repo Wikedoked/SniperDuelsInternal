@@ -487,6 +487,42 @@ local function landscape(parent,w)
     end
 end
 
+-- Personnage 3D de l'aperçu : copie du personnage du joueur local, que l'on tourne en le faisant glisser.
+local rig,rigAngle,rigBusy=nil,0,false
+local function prepareRig(model)
+    local pivot=model:GetPivot()
+    for _,part in ipairs(model:GetDescendants()) do
+        if part:IsA("BasePart") then part.Anchored=true end
+        if part:IsA("Humanoid") then
+            part.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
+            part.HealthDisplayType=Enum.HumanoidHealthDisplayType.AlwaysOff
+            part.EvaluateStateMachine=false
+        end
+    end
+    model.Parent=nil
+    return {model=model,pivot=pivot}
+end
+local function buildRig()
+    local char=Players.LocalPlayer.Character
+    local ok,model=pcall(function() char.Archivable=true return char:Clone() end)
+    if ok and model then return prepareRig(model) end
+    -- Pas de personnage à l'écran : on demande à Roblox le modèle de l'avatar, puis on redessine.
+    if not rigBusy then
+        rigBusy=true
+        task.spawn(function()
+            local built,avatar=pcall(function() return Players:CreateHumanoidModelFromUserId(Players.LocalPlayer.UserId) end)
+            rigBusy=false
+            if built and avatar then
+                rig=prepareRig(avatar)
+                if section==2 and main.Visible then paint() end
+            end
+        end)
+    end
+    return nil
+end
+local function placeRig(model,pivot)
+    model:PivotTo(CFrame.new(0,pivot.Position.Y,0)*CFrame.Angles(0,rigAngle,0)*(pivot-pivot.Position))
+end
 local function drawPreview(parent,e,text,accent)
     local cx=117
     local function box(x,y,w,h,tint,layer,transparency)
@@ -495,20 +531,45 @@ local function drawPreview(parent,e,text,accent)
     if e.on and e.glow then halo(parent,cx,212,105,e.color,1) end
     art(parent,"BaseRing",cx-81,334,162,18,accent:Lerp(black,.60),2)
     if e.on and e.fill then box(cx-86,130,172,270,e.color,2,.81) end
-    -- Emplacement personnel. Aucun personnage ni avatar n'est récupéré.
-    local slot=template and template:IsA("ImageLabel") and template:Clone() or Instance.new("ImageLabel")
+    -- Emplacement personnel : personnage 3D du joueur local, ou image fixe si une image est fournie.
+    -- Image fournie ou image du modele : image fixe. Sinon personnage 3D que l'on tourne.
+    local image=IMAGE_PERSONNAGE
+    if image=="" and template and template:IsA("ImageLabel") then image=template.Image end
+    local current=rig
+    if not current and image=="" then current=buildRig() end
+    local slot
+    if current then
+        slot=Instance.new("Frame")
+        slot.Archivable=false
+        local view=new("ViewportFrame",nil,{Name="Vue",Size=empty,BackgroundTransparency=1,ZIndex=3,
+            LightColor=white,LightDirection=Vector3.new(-1,-1.4,-2),Ambient=rgb(80,68,92),Active=true})
+        local cam=new("Camera",view,{CameraType=Enum.CameraType.Scriptable,FieldOfView=40})
+        local py=current.pivot.Position.Y
+        cam.CFrame=CFrame.new(0,py+.6,6.5)*CFrame.Angles(-math.rad(5),0,0)
+        view.CurrentCamera=cam
+        local model=current.model:Clone()
+        placeRig(model,current.pivot)
+        model.Parent=view
+        view.Parent=slot
+        startPointer(view,function(start)
+            local base=rigAngle
+            return function(pos)
+                rigAngle=base+(pos.X-start.X)*.8
+                if model.Parent then placeRig(model,current.pivot) end
+            end
+        end)
+    else
+        slot=template and template:IsA("ImageLabel") and template:Clone() or Instance.new("ImageLabel")
+        slot.ScaleType=Enum.ScaleType.Fit
+        slot.Image=image~="" and image or ("rbxthumb://type=Avatar&id="..Players.LocalPlayer.UserId.."&w=420&h=420")
+    end
     slot.Name="Personnage"
     slot.BackgroundTransparency=1
     slot.Position=off(cx-88,79)
     slot.Size=off(176,264)
     slot.Visible=true
     slot.AnchorPoint=V(0,0)
-    slot.ScaleType=Enum.ScaleType.Fit
     slot.ZIndex=3
-    -- Image fournie, sinon celle du modele, sinon l'avatar du joueur local.
-    local image=IMAGE_PERSONNAGE
-    if image=="" and template and template:IsA("ImageLabel") then image=template.Image end
-    slot.Image=image~="" and image or ("rbxthumb://type=Avatar&id="..Players.LocalPlayer.UserId.."&w=420&h=420")
     slot.Parent=parent
     if not e.on then return end
     if e.name and NOM_PERSONNAGE~="" then
@@ -899,6 +960,7 @@ screen.Destroying:Connect(function()
     currentRender=currentRender+1
     for _,c in ipairs(external) do c:Disconnect() end
     clearCache()
+    if rig then rig.model:Destroy() rig=nil end
     if atlas then atlas.image:Destroy() end
     for _,s in pairs(sprites) do
         if s.template then s.template:Destroy() end
@@ -907,6 +969,11 @@ end)
 if container and not embedded then
     container.Destroying:Connect(function() if screen.Parent then screen:Destroy() end end)
 end
+-- Après une réapparition, l'aperçu reprend le nouveau personnage.
+connect(Players.LocalPlayer.CharacterAdded,function()
+    rig=nil
+    if section==2 and main.Visible then paint() end
+end)
 paint()
 -- Le modèle reste visible dans Studio, même avant le lancement du LocalScript.
 canvas.Parent=screen
