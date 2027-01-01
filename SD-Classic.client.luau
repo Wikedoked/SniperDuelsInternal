@@ -803,13 +803,42 @@ local silentOptions={
     {"Log Remotes","logremotes","button",402},
     {"Reset Settings","reset","button",431}
 }
-local visuals={
-    {"Dark Interface","dark","toggle",112},{"Primary Color","primary","color",141},
-    {"Theme","theme","list",172,{"None","Orchid","Frost","Rose","Amber"}},
-    {"Accent Color","accent","color",203},{"Rounded Corners","rounded","toggle",232},
-    {"Corner Radius","radius","number",261,0,12,"%d px"},
-    {"Reset Settings","reset","button",300}
+-- CHANGER : catalogue des couteaux et des gants de Knife Duels.
+-- Noms et raretés : knifeduels.com, liste des 57 couteaux publiée en août 2026.
+-- Chaque entrée : { numéro de rareté, nom, modèle }.
+local RARETES={
+    {"Common",rgb(180,180,180)},{"Uncommon",rgb(88,255,70)},{"Rare",rgb(0,128,255)},{"Epic",rgb(179,0,255)},
+    {"Mythic",rgb(255,0,4)},{"Collectible",rgb(255,107,14)},{"Exclusive",rgb(126,115,247)},{"Secret",rgb(255,225,0)}
 }
+local COUTEAUX={
+    {1,"Default M9 Bayonet","M9 Bayonet"},
+    {2,"Arctic Kukri","Kukri"},{2,"Camo M9 Bayonet","M9 Bayonet"},{2,"Flamingo M9 Bayonet","M9 Bayonet"},
+    {2,"Hunter Skeleton","Skeleton"},{2,"Hypergreen Skeleton","Skeleton"},{2,"Popsicle Kukri","Kukri"},
+    {2,"Spider Karambit","Karambit"},{2,"Trance Karambit","Karambit"},
+    {3,"Abstract Karambit","Karambit"},{3,"Cobalt M9 Bayonet","M9 Bayonet"},{3,"Coral M9 Bayonet","M9 Bayonet"},
+    {3,"Damascus Skeleton","Skeleton"},{3,"Lagoon Karambit","Karambit"},{3,"Redline Butterfly","Butterfly"},
+    {3,"Sunset M9 Bayonet","M9 Bayonet"},{3,"Surfboard Skeleton","Skeleton"},{3,"Urban Skeleton","Skeleton"},
+    {4,"Blood M9 Bayonet","M9 Bayonet"},{4,"Cosmic Karambit","Karambit"},{4,"Solar Kukri","Kukri"},
+    {5,"Case Hardened Kukri","Kukri"},{5,"Iridescent Butterfly","Butterfly"},{5,"Jade Karambit","Karambit"},
+    {5,"Lapis Skeleton","Skeleton"},{5,"Lime Skeleton","Skeleton"},{5,"Mango Karambit","Karambit"},
+    {6,"Beach Night Skeleton","Skeleton"},{6,"Island Camo Karambit","Karambit"},{6,"Paint Kukri","Kukri"},
+    {6,"Parasol Karambit","Karambit"},{6,"Slushy Fade Skeleton","Skeleton"},{6,"Tropical Fade M9 Bayonet","M9 Bayonet"},
+    {7,"Navy Butterfly","Butterfly"},{7,"Nebula Skeleton","Skeleton"},{7,"Red Diamond M9 Bayonet","M9 Bayonet"},
+    {7,"Reef Kukri","Kukri"},
+    {8,"Case Hardened Karambit","Karambit"},{8,"Hologram M9 Bayonet","M9 Bayonet"},{8,"Hologram Butterfly","Butterfly"},
+    {8,"Hologram Karambit","Karambit"},{8,"Hologram Kukri","Kukri"},{8,"Hologram Skeleton","Skeleton"},
+    {8,"Pure Azure M9 Bayonet","M9 Bayonet"},{8,"Pure Azure Karambit","Karambit"},{8,"Pure Azure Kukri","Kukri"},
+    {8,"Pure Azure Skeleton","Skeleton"},
+    {8,"Pure Dark M9 Bayonet","M9 Bayonet"},{8,"Pure Dark Butterfly","Butterfly"},{8,"Pure Dark Karambit","Karambit"},
+    {8,"Pure Dark Kukri","Kukri"},{8,"Pure Dark Skeleton","Skeleton"},
+    {8,"Pure Light M9 Bayonet","M9 Bayonet"},{8,"Pure Light Butterfly","Butterfly"},{8,"Pure Light Karambit","Karambit"},
+    {8,"Pure Light Kukri","Kukri"},{8,"Pure Light Skeleton","Skeleton"}
+}
+-- Photos : "nom exact du couteau" = "rbxassetid://IDENTIFIANT". Sans photo, la carte montre la rareté.
+local IMAGES_COUTEAUX={}
+-- Gants : même forme que COUTEAUX. La liste est vide : aucune source fiable trouvée.
+local GANTS={}
+local IMAGES_GANTS={}
 local settings={
     {"Menu Key","key","list",112,{"Home","Insert","RightShift","RightControl","F8","F9"}},
     {"Menu Size","size","number",143,50,100,"%d%%"},
@@ -1212,19 +1241,50 @@ paint=function()
         rows(b,360,preview,"esp",refresh)
         refresh()
     elseif section==3 then
-        local a=panel(117,"CHANGER","Menu appearance",5,ui)
-        local b=panel(360,"APERÇU","Current colors",5)
-        rows(a,117,visuals,"ui")
-        local function swatch(y,name,value)
-            halo(b,34,y+9,12,value,2)
-            corner(frame(b,"Echantillon",28,y+3,12,12,value,0,4),2)
-            label(b,"Nom",name,52,y,165,18,12,fg,false)
+        local function gallery(x,title,items,images,height)
+            local box=panel(x,title,"",5)
+            if #items==0 then return box end
+            local scroll=new("ScrollingFrame",box,{Name="Liste",Position=off(8,46),Size=off(218,height),
+                BackgroundTransparency=1,BorderSizePixel=0,ZIndex=4,ScrollBarThickness=4,
+                ScrollBarImageColor3=color,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,
+                ScrollingDirection=Enum.ScrollingDirection.Y})
+            new("UIGridLayout",scroll,{CellSize=UDim2.fromOffset(100,132),CellPadding=UDim2.fromOffset(12,12),
+                SortOrder=Enum.SortOrder.LayoutOrder})
+            for i,entry in ipairs(items) do
+                local rarete=RARETES[entry[1]]
+                local card=corner(frame(scroll,"Carte",0,0,0,0,pane,0,4),radius+1)
+                card.LayoutOrder=i
+                new("UIStroke",card,{Color=rarete[2],Thickness=2,Transparency=.1})
+                local photo=images[entry[2]]
+                if photo then
+                    new("ImageLabel",card,{Name="Photo",Image=photo,ScaleType=Enum.ScaleType.Fit,
+                        Position=off(4,4),Size=off(42,30),BackgroundTransparency=1,ZIndex=5})
+                else
+                    corner(frame(card,"Emplacement",4,4,42,30,rarete[2],.84,5),3)
+                    label(card,"Modele",entry[3],4,4,42,30,8,rarete[2],true,center,6)
+                end
+                local nom=label(card,"Nom",entry[2],2,35,46,22,8,fg,false,center,5)
+                nom.TextWrapped=true
+                label(card,"Rarete",rarete[1],2,58,46,7,7,rarete[2],true,center,5)
+            end
+            return box
         end
-        swatch(48,"Primary",ui.on and ui.primary or violet)
-        swatch(84,"Accent",ui.on and ui.accent or rgb(49,28,54))
-        label(b,"Nom","Interface  ·  "..((ui.on and not ui.dark) and "Light" or "Dark"),14,120,206,18,12,muted,false)
-        label(b,"Nom","Theme  ·  "..tostring(ui.theme),14,148,206,18,12,muted,false)
-        label(b,"Nom","Corners  ·  "..(ui.rounded and (tostring(ui.radius).." px") or "Square"),14,176,206,18,12,muted,false)
+        gallery(117,"KNIVES",COUTEAUX,IMAGES_COUTEAUX,362)
+        local gants=gallery(360,"GLOVES",GANTS,IMAGES_GANTS,150)
+        if #GANTS==0 then
+            label(gants,"Vide","No glove in the list.",14,54,206,16,11,muted,false)
+            label(gants,"Vide","Add them to GANTS at the top of the script.",14,74,206,16,10,muted,false)
+        end
+        label(gants,"Titre","RARITIES",14,206,206,16,11,fg,true)
+        local counts={}
+        for _,entry in ipairs(COUTEAUX) do counts[entry[1]]=(counts[entry[1]] or 0)+1 end
+        for i,rarete in ipairs(RARETES) do
+            local y=226+15*(i-1)
+            corner(frame(gants,"Pastille",14,y+3,7,7,rarete[2],0,5),2)
+            label(gants,"Nom",rarete[1],28,y,110,14,10,fg,false)
+            label(gants,"Nombre",tostring(counts[i] or 0)..(((counts[i] or 0)>1) and " knives" or " knife"),140,y,80,14,10,muted,false,right)
+        end
+        label(gants,"Source","Names and rarities: knifeduels.com, August 2026",14,352,206,10,7,muted,false)
     elseif section==4 then
         local a=panel(117,"CONFIG","Menu settings",4)
         rows(a,117,settings,"config",function()
