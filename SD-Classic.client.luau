@@ -7,6 +7,8 @@ local NOM_PERSONNAGE = ""
 local TOUCHE_MENU = Enum.KeyCode.Home
 local TOUCHE_SECONDAIRE = Enum.KeyCode.Insert
 local ECHELLE_MAX = 0.8 -- Grille de 1200 × 960 pixels. 0.8 = menu à 960 × 768 sur un grand écran, réduction proportionnelle en dessous.
+-- Réglages du menu, communs aux trois profils. La page CONFIG les modifie.
+local menu={key="Home",size=80}
 local IMAGE_LOGO = "" -- Facultatif. Vide = monogramme SD intégré.
 
 local Players = game:GetService("Players")
@@ -252,6 +254,7 @@ end
 local function initial()
     return {
         game={on=true,mode=true,vsync=true,fps=30,quality="Low",volume=0,spatial=true,mute=true,output="Low",
+            sens=5,controls=true,rounds=true,first="6",
             forward="None",backward="None",jump="None",crouch="None"},
         ui={on=true,dark=true,primary=violet,theme="None",latency=true,rate=0,network=true,
             debug=true,log="Error",accent=rgb(49,28,54),rounded=true,radius=0},
@@ -261,12 +264,15 @@ local function initial()
             horizon=rgb(255,145,189),fog=18,weather="Clear",mountains=true,trees=true,reflections=true}
     }
 end
+local cats={"COMBAT","ESP","CHANGER","CONFIG"}
 local pages={}
-for i=1,3 do pages[i]=initial() end
+for i=1,3*#cats do pages[i]=initial() end
+-- L'apparence du menu et sa configuration sont communes aux trois profils.
+for i=2,#pages do pages[i].ui=pages[1].ui end
+for i=1,#pages do pages[i].config=menu end
 local tabs={"Enemies","Teammates","Self"}
-local cats={"ESP"}
-local tab=1
-local function page() return pages[tab] end
+local tab,section=1,2
+local function page() return pages[(tab-1)*#cats+section] end
 -- Dans un executeur, `script` est une table et non une Instance : on ne l'utilise que s'il est reel.
 local container=typeof(script)=="Instance" and script or nil
 local template=container and container:FindFirstChild("Personnage")
@@ -359,7 +365,7 @@ end)
 connect(UIS.InputBegan,function(input,processed)
     if processed or input.UserInputType~=Enum.UserInputType.Keyboard or UIS:GetFocusedTextBox() then return end
     local code=input.KeyCode
-    if code==TOUCHE_MENU or code==TOUCHE_SECONDAIRE then
+    if code==(Enum.KeyCode[menu.key] or TOUCHE_MENU) or code==TOUCHE_SECONDAIRE then
         toggleWindow()
     elseif listen then
         if code~=Enum.KeyCode.Escape and code~=Enum.KeyCode.Unknown then
@@ -502,6 +508,27 @@ local overlays={
     {"Glow","glow","toggle",431},{"Reset Settings","reset","button",460}
 }
 local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview Distance","meters","number",461,1,300,"%d m"}}
+-- COMBAT : réglages affichés seulement, ils n'agissent pas encore sur le jeu.
+local combat={
+    {"Master Volume","volume","number",112,0,100,"%d%%"},{"Max FPS","fps","number",141,30,240,"%d FPS"},
+    {"Mouse Sensitivity","sens","number",170,1,10,"%d"},
+    {"Show Controls Reminder","controls","toggle",200},{"Show Round Counter","rounds","toggle",229},
+    {"First To","first","list",259,{"5","6"}},{"Reset Settings","reset","button",300}
+}
+local controls={"Left click  ·  Quick attack","Right click  ·  Heavy attack","C or Left Ctrl  ·  Crouch",
+    "Left Shift  ·  Sprint, slide","F  ·  Inspect the knife","Left Ctrl + H  ·  Hide the HUD"}
+local visuals={
+    {"Dark Interface","dark","toggle",112},{"Primary Color","primary","color",141},
+    {"Theme","theme","list",172,{"None","Orchid","Frost","Rose","Amber"}},
+    {"Accent Color","accent","color",203},{"Rounded Corners","rounded","toggle",232},
+    {"Corner Radius","radius","number",261,0,12,"%d px"},
+    {"Reset Settings","reset","button",300}
+}
+local settings={
+    {"Menu Key","key","list",112,{"Home","Insert","RightShift","RightControl","F8","F9"}},
+    {"Menu Size","size","number",143,50,100,"%d%%"},
+    {"Reset Settings","reset","button",200}
+}
 
 local function popup(x,y,w,h)
     dismiss()
@@ -630,19 +657,19 @@ paint=function()
     end
     for i,name in ipairs(cats) do
         local b=hit(side,name,6,3.5+32*(i-1),99,29)
-        local selected=true
+        local selected=section==i
         if selected then
             banner(b,"Side",0,0,99,29,color,accent)
             corner(frame(b,"Actif",0,2.5,1.5,24,color,0,4),1)
         end
-        icon(b,2,19,14.5,selected and color:Lerp(white,.2) or muted)
+        icon(b,({1,2,5,4})[i],19,14.5,selected and color:Lerp(white,.2) or muted)
         local txt=label(b,"Titre",name,35,0,64,29,12,selected and white or muted,selected)
         b.MouseEnter:Connect(function() if not selected then txt.TextColor3=color end end)
         b.MouseLeave:Connect(function() if not selected then txt.TextColor3=muted end end)
+        b.Activated:Connect(function() section=i listen=nil paint() end)
     end
     art(side,"Profile",5,389,42,38,nil,4)
-    label(side,"Profil","oni",47,395,61,14,12,fg,true)
-    label(side,"Rôle","Moderator",47,408,64,13,11,muted,false)
+    label(side,"Profil",Players.LocalPlayer.Name,47,400,64,16,12,fg,true)
 
     local function panel(x,title,subtitle,symbol,config)
         local box=corner(frame(nextBody,title,x,54,234,421,pane,0,3),radius+2)
@@ -695,7 +722,16 @@ paint=function()
                 local caption=label(row,"Libellé",title,0,0,225,25,11,kind=="button" and valueCol or txtCol,false,center)
                 if not disabled then row.Activated:Connect(function()
                     if kind=="mode" then change(not value)
-                    elseif field=="reset" then state[key]=initial()[key] listen=nil paint()
+                    elseif field=="reset" then
+                        if key=="config" then
+                            menu.key="Home" menu.size=80 ECHELLE_MAX=.8 adjust()
+                        elseif key=="ui" then
+                            -- Remise à zéro sur place : les trois profils partagent cette table.
+                            local fresh=initial().ui
+                            for k in pairs(data) do data[k]=nil end
+                            for k,v in pairs(fresh) do data[k]=v end
+                        else state[key]=initial()[key] end
+                        listen=nil paint()
                     else
                         clearCache()
                         caption.Text="Cache Cleared"
@@ -771,16 +807,46 @@ paint=function()
             if not disabled then underMouse(row,225,color,radius,onHover) end
         end
     end
-    local a=panel(117,"ESP Settings","Configure player visuals",2,state.esp)
-    local b=panel(360,"ESP Preview","",6)
-    local stage=frame(b,"Aperçu",0,0,234,421,white,1,1)
-    local function refresh()
-        stage:ClearAllChildren()
-        drawPreview(stage,state.esp,fg,color)
+    if section==1 then
+        local a=panel(117,"COMBAT","Knife Duels",1,state.game)
+        local b=panel(360,"CONTROLS","Keyboard and mouse",1)
+        rows(a,117,combat,"game")
+        for i,text in ipairs(controls) do
+            label(b,"Commande",text,14,44+31*(i-1),206,20,12,fg,false)
+            if i<#controls then line(b,14,72+31*(i-1),220,72+31*(i-1),edge,.55,3,.95) end
+        end
+    elseif section==2 then
+        local a=panel(117,"ESP Settings","Configure player visuals",2,state.esp)
+        local b=panel(360,"ESP Preview","",6)
+        local stage=frame(b,"Aperçu",0,0,234,421,white,1,1)
+        local function refresh()
+            stage:ClearAllChildren()
+            drawPreview(stage,state.esp,fg,color)
+        end
+        rows(a,117,overlays,"esp",refresh)
+        rows(b,360,preview,"esp",refresh)
+        refresh()
+    elseif section==3 then
+        local a=panel(117,"CHANGER","Menu appearance",5,ui)
+        local b=panel(360,"APERÇU","Current colors",5)
+        rows(a,117,visuals,"ui")
+        local function swatch(y,name,value)
+            halo(b,34,y+9,12,value,2)
+            corner(frame(b,"Echantillon",28,y+3,12,12,value,0,4),2)
+            label(b,"Nom",name,52,y,165,18,12,fg,false)
+        end
+        swatch(48,"Primary",ui.on and ui.primary or violet)
+        swatch(84,"Accent",ui.on and ui.accent or rgb(49,28,54))
+        label(b,"Nom","Interface  ·  "..((ui.on and not ui.dark) and "Light" or "Dark"),14,120,206,18,12,muted,false)
+        label(b,"Nom","Theme  ·  "..tostring(ui.theme),14,148,206,18,12,muted,false)
+        label(b,"Nom","Corners  ·  "..(ui.rounded and (tostring(ui.radius).." px") or "Square"),14,176,206,18,12,muted,false)
+    else
+        local a=panel(117,"CONFIG","Menu settings",4)
+        rows(a,117,settings,"config",function()
+            ECHELLE_MAX=menu.size/100
+            adjust()
+        end)
     end
-    rows(a,117,overlays,"esp",refresh)
-    rows(b,360,preview,"esp",refresh)
-    refresh()
     nextBody.Parent=main
     if body then body:Destroy() end
     body=nextBody
