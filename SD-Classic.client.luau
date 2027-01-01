@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-01.19"}
+    models={},clones={},hidden={},version="2027-01-02.20"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1121,6 +1121,72 @@ end
 function changer.visible(obj)
     return obj:IsA("BasePart") and obj.Transparency<1
 end
+-- Texture du skin. Les modèles de Assets.Knives sont nus — le relevé montre Kukri et
+-- Bayonet avec TextureID vide — et la peinture du skin vit à côté, dans KnifeTextures ou
+-- PBRTextureSets. On la cherche par le nom exact du skin, et rien n'est appliqué si elle
+-- n'existe pas : un couteau blanc vaut mieux qu'une texture prise au hasard.
+function changer.skinTexture(name)
+    local wanted=changer.normalise(name)
+    local rs=game:GetService("ReplicatedStorage")
+    local assets=rs:FindFirstChild("Assets")
+    local roots={}
+    if assets then
+        for _,folder in ipairs({"KnifeTextures","KnifeTypes","Knives"}) do
+            local node=assets:FindFirstChild(folder)
+            if node then table.insert(roots,node) end
+        end
+    end
+    local pbr=rs:FindFirstChild("PBRTextureSets")
+    if pbr then table.insert(roots,pbr) end
+    for _,root in ipairs(roots) do
+        local found
+        pcall(function()
+            for _,obj in ipairs(root:GetDescendants()) do
+                if changer.normalise(obj.Name)==wanted then
+                    if obj:IsA("SurfaceAppearance") then found={kind="surface",value=obj} return end
+                    if obj:IsA("Texture") or obj:IsA("Decal") then
+                        found={kind="texture",value=obj.Texture} return
+                    end
+                    if obj:IsA("StringValue") and obj.Value~="" then
+                        found={kind="texture",value=obj.Value} return
+                    end
+                    if obj:IsA("MeshPart") and obj.TextureID~="" then
+                        found={kind="texture",value=obj.TextureID} return
+                    end
+                    -- Un conteneur au bon nom : la peinture est peut-être dedans.
+                    for _,kid in ipairs(obj:GetDescendants()) do
+                        if kid:IsA("SurfaceAppearance") then found={kind="surface",value=kid} return end
+                        if kid:IsA("Texture") or kid:IsA("Decal") then
+                            found={kind="texture",value=kid.Texture} return
+                        end
+                        if kid:IsA("MeshPart") and kid.TextureID~="" then
+                            found={kind="texture",value=kid.TextureID} return
+                        end
+                    end
+                end
+            end
+        end)
+        if found then return found end
+    end
+    return nil
+end
+function changer.dressPart(clone,skin)
+    if not skin then return false end
+    local ok=pcall(function()
+        if skin.kind=="surface" then
+            for _,kid in ipairs(clone:GetChildren()) do
+                if kid:IsA("SurfaceAppearance") then kid:Destroy() end
+            end
+            skin.value:Clone().Parent=clone
+        elseif clone:IsA("MeshPart") then
+            clone.TextureID=skin.value
+        else
+            local mesh=clone:FindFirstChildOfClass("SpecialMesh")
+            if mesh then mesh.TextureId=skin.value end
+        end
+    end)
+    return ok
+end
 -- Choix de la paire d'ancrage. Une pièce qui porte le même nom des deux côtés est la
 -- correspondance la plus sûre : ta lame et le modèle ont tous deux une pièce Main, et c'est
 -- elle qui tient la position et l'orientation réelles du couteau dans ta main. Un ancrage
@@ -1212,6 +1278,9 @@ function changer.swapOne(model,host)
                 -- Position relative conservée : la pièce garde sa place dans le modèle,
                 -- reportée sur l'ancrage de ta lame.
                 clone.CFrame=hostFrame*srcFrame:ToObjectSpace(obj.CFrame)
+                -- Le modèle de Assets.Knives est la forme nue. La peinture du skin, quand
+                -- elle existe ailleurs, est posée ici et seulement ici.
+                if changer.skin then changer.dressPart(clone,changer.skin) end
                 clone.Parent=host
                 local weld=Instance.new("WeldConstraint")
                 weld.Part0=weldTo
@@ -1396,11 +1465,23 @@ end
 -- Racines fouillées, dans l'ordre. Une fonction et non une table : la liste se construit à
 -- l'appel, les joueurs présents changent d'une partie à l'autre.
 function changer.roots()
-    local list={
-        {game:GetService("ReplicatedStorage"),"ReplicatedStorage"},
-        {game:GetService("ReplicatedFirst"),"ReplicatedFirst"},
-        {game:GetService("Lighting"),"Lighting"},
-    }
+    local rs=game:GetService("ReplicatedStorage")
+    local list={}
+    -- Relevé du 2 janvier 2027 : ReplicatedStorage.Assets contient Knives, Viewmodels,
+    -- KnifeTypes et KnifeThrowModels. Ces dossiers passent en premier, sinon le budget de
+    -- balayage partait dans EnvironmentSaves et ses cartes entières, et la recherche
+    -- retombait sur le modèle de base nu — un Kukri blanc au lieu du Pure Azure Kukri.
+    local assets=rs:FindFirstChild("Assets")
+    if assets then
+        for _,name in ipairs({"Knives","Viewmodels","KnifeTypes","KnifeThrowModels"}) do
+            local folder=assets:FindFirstChild(name)
+            if folder then table.insert(list,{folder,"Assets."..name}) end
+        end
+        table.insert(list,{assets,"Assets"})
+    end
+    table.insert(list,{rs,"ReplicatedStorage"})
+    table.insert(list,{game:GetService("ReplicatedFirst"),"ReplicatedFirst"})
+    table.insert(list,{game:GetService("Lighting"),"Lighting"})
     for _,p in ipairs(Players:GetPlayers()) do
         table.insert(list,{p.Character,"player "..p.Name})
         table.insert(list,{p:FindFirstChildOfClass("Backpack"),"backpack "..p.Name})
@@ -1440,17 +1521,21 @@ end
 function changer.search(name,base)
     local wanted=changer.normalise(name)
     local wantedBase=changer.normalise(base or "")
-    local budget=40000
+    -- Budget par racine, plus un plafond global. Un budget unique laissait une seule racine
+    -- énorme, comme EnvironmentSaves et ses cartes, manger toute la réserve avant que les
+    -- dossiers de couteaux soient seulement atteints.
+    local total=120000
     local exact,partial,generic=nil,nil,nil
     -- Noms rencontrés qui ressemblent de loin : sert au message d'échec.
     local nearby,seen={},{}
     for _,pair in ipairs(changer.roots()) do
         local root,label=pair[1],pair[2]
-        if root and budget>0 and not exact then
+        local budget=20000
+        if root and total>0 and not exact then
             pcall(function()
                 for _,obj in ipairs(root:GetDescendants()) do
-                    budget=budget-1
-                    if budget<=0 or exact then break end
+                    budget=budget-1 total=total-1
+                    if budget<=0 or total<=0 or exact then break end
                     if changer.holdsParts(obj) and changer.looksLikeKnife(obj) then
                         local key=changer.normalise(obj.Name)
                         if key==wanted then
@@ -1573,7 +1658,10 @@ function changer.equip(name,quiet,base)
         local found=changer.search(name,base)
         if found then
             model=found.model
-            changer.models[name]=model
+            -- Un modèle de base n'est pas le skin : il dépanne pour cette fois mais il ne
+            -- se met pas en cache, sinon la recherche ne retenterait jamais et un Kukri nu
+            -- resterait collé au Pure Azure Kukri pour toute la session.
+            if found.kind~="base" then changer.models[name]=model end
             look=found.look
             changer.source=found.source
             changer.sourceName=found.name
@@ -1635,6 +1723,9 @@ function changer.equip(name,quiet,base)
     -- seule à l'exécution. Sans le modèle vivant, il ne reste que la peinture.
     local grafted,why=0,nil
     if model then
+        -- La peinture du skin est résolue une fois par équipement, avant la greffe, pour
+        -- ne pas refouiller les dossiers de textures à chaque pièce clonée.
+        changer.skin=changer.skinTexture(name)
         changer.unswap()
         grafted,why=changer.swap(model)
     end
@@ -1655,8 +1746,13 @@ function changer.equip(name,quiet,base)
     -- Relevé systématique, pas seulement à l'échec : une application qui ne touche qu'une
     -- pièce ou deux a probablement manqué la lame, et seul le listing le dit.
     if not quiet then
-        changer.say(string.format("modele trouve : %s  ·  reconnaissance : %s  ·  greffe : %s",
-            tostring(changer.sourceName),how,tostring(changer.graftHow)))
+        changer.say(string.format("modele trouve : %s (%s)  ·  reconnaissance : %s  ·  greffe : %s",
+            tostring(changer.sourceName),tostring(changer.kind or "cache"),how,
+            tostring(changer.graftHow)))
+        changer.say("texture du skin : "..(changer.skin
+            and (changer.skin.kind.." "..tostring(changer.skin.kind=="surface"
+                and changer.skin.value.Name or changer.skin.value))
+            or "aucune trouvee pour ce nom"))
         changer.modelReport(model)
         changer.wornReport(worn)
         changer.flush()
