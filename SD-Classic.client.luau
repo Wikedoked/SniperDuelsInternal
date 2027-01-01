@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.20"}
+    models={},clones={},hidden={},version="2027-01-02.21"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -3117,6 +3117,19 @@ RunService:BindToRenderStep("SDStretch",Enum.RenderPriority.Last.Value+5,stepStr
 function stretchState.requeue()
     if stretchState.busy then return end
     stretchState.busy=true
+    -- La visée passe ici, pas seulement dans SDAim. Le script de caméra du jeu écrit son
+    -- CFrame après toutes les liaisons RenderStep, donc il écrasait la rotation de visée
+    -- à chaque frame : le verrouillage existait dans le code et ne se voyait jamais à
+    -- l'écran. C'est la même cause que la déformation qui sautait, et le même remède.
+    -- Seule la rotation est reposée : la position vient de la caméra courante, sinon on
+    -- la ramènerait là où elle était au début de la frame.
+    if aimLook then
+        local cam=workspace.CurrentCamera
+        if cam then
+            local p=cam.CFrame.Position
+            cam.CFrame=CFrame.new(p)*(aimLook-aimLook.Position)
+        end
+    end
     stepStretch()
     if stretchState.conn then stretchState.conn:Disconnect() end
     stretchState.conn=nil
