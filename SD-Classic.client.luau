@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.28"}
+    models={},clones={},hidden={},version="2027-01-02.29"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2247,6 +2247,9 @@ paint=function()
             if silent.on then
                 local outcome=installSilent and installSilent() or "missing"
                 hooked=outcome=="ok" or outcome=="already"
+                -- Le relevé des capacités part une fois par résultat distinct : c'est lui
+                -- qui dit quelle voie est ouverte chez toi, sans que j'aie à le supposer.
+                silentState.report(outcome)
                 if not hooked then
                     label(stage,"Valeur",outcome=="missing"
                         and "Your executor does not expose getrawmetatable, setreadonly, newcclosure and getnamecallmethod. Silent aim cannot be installed."
@@ -3000,6 +3003,40 @@ function silentState.installTargeted()
     silentState.hooked=true
     silentState.targeted=count
     return "ok"
+end
+-- Capacités de l'executeur, relevées et non supposées. C'est ce qui décide quelle voie est
+-- ouverte, et sans ce relevé on en serait à deviner pourquoi rien ne s'installe.
+function silentState.report(outcome)
+    if silentState.reported==outcome then return end
+    silentState.reported=outcome
+    changer.say("--- silent aim : installation ---")
+    changer.say("resultat : "..tostring(outcome))
+    local names={"hookfunction","replaceclosure","hookfunc","newcclosure","checkcaller",
+        "getrawmetatable","setreadonly","getnamecallmethod","getconnections","getgc"}
+    local present={}
+    for _,fname in ipairs(names) do
+        local ok,value=pcall(function() return (getfenv and getfenv() or _G)[fname] end)
+        if not ok or type(value)~="function" then
+            local ok2,value2=pcall(function() return rawget(_G,fname) end)
+            value=(ok2 and value2) or nil
+        end
+        table.insert(present,fname.."="..(type(value)=="function" and "oui" or "non"))
+    end
+    changer.say(table.concat(present,"  "))
+    local net=game:GetService("ReplicatedStorage"):FindFirstChild("CombatNet")
+    if net then
+        local remotes=0
+        for _,obj in ipairs(net:GetDescendants()) do
+            if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+                remotes=remotes+1
+                changer.say("  "..silentState.escape(obj.Name).."  "..obj.ClassName)
+            end
+        end
+        changer.say("CombatNet : "..remotes.." remotes")
+    else
+        changer.say("CombatNet absent")
+    end
+    changer.flush()
 end
 installSilent=function()
     if silentState.hooked then return "already" end
