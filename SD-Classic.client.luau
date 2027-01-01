@@ -886,7 +886,8 @@ local IMAGES_GANTS={}
 -- relevé, pour qu'une question « quelle version tourne » ait une réponse et pas une
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
-    equipped=nil,originals=nil,conns={},lastReport="",lines={},version="2027-01-01.10"}
+    equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
+    version="2027-01-01.11"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -978,16 +979,6 @@ function changer.partMesh(obj)
     local mesh=obj:FindFirstChildOfClass("SpecialMesh")
     return mesh and mesh.MeshId or nil
 end
--- Signature du couteau d'origine : l'ensemble de ses MeshId. Le couteau porté dans le dos
--- est une copie du même modèle, donc il porte les mêmes MeshId. On le reconnaît par là,
--- sans supposer un seul nom d'instance, et sans risquer de repeindre un chapeau.
-function changer.meshSignature(look)
-    local set={}
-    for _,entry in ipairs(look or {}) do
-        if entry.mesh and entry.mesh~="" then set[entry.mesh]=true end
-    end
-    return set
-end
 function changer.paintPart(obj,entry)
     return pcall(function()
         obj.Color=Color3.new(entry.color[1],entry.color[2],entry.color[3])
@@ -1027,26 +1018,51 @@ function changer.applyLook(tool,look)
     end
     return done,refused
 end
--- Copies du couteau portées à même le personnage : dans Knife Duels la lame rangée est un
--- modèle soudé au dos, distinct de l'outil tenu. Sans ce passage, la lame changeait en main
--- et restait d'origine derrière toi. Le filtre est le MeshId : une pièce n'est touchée que
--- si elle porte exactement un des maillages du couteau remplacé.
-function changer.applyLoose(signature,look)
+-- Pièces de corps R6 et R15 : jamais repeintes, quoi qu'il arrive.
+changer.body={Head=true,Torso=true,HumanoidRootPart=true,UpperTorso=true,LowerTorso=true,
+    ["Left Arm"]=true,["Right Arm"]=true,["Left Leg"]=true,["Right Leg"]=true,
+    LeftUpperArm=true,LeftLowerArm=true,LeftHand=true,RightUpperArm=true,RightLowerArm=true,
+    RightHand=true,LeftUpperLeg=true,LeftLowerLeg=true,LeftFoot=true,RightUpperLeg=true,
+    RightLowerLeg=true,RightFoot=true}
+function changer.readPart(obj)
+    local entry={name=obj.Name,transparency=obj.Transparency,reflectance=obj.Reflectance,
+        material=obj.Material.Name,color={obj.Color.R,obj.Color.G,obj.Color.B}}
+    if obj:IsA("MeshPart") then
+        entry.mesh=obj.MeshId
+        entry.texture=obj.TextureID
+    else
+        local mesh=obj:FindFirstChildOfClass("SpecialMesh")
+        if mesh then entry.mesh=mesh.MeshId entry.texture=mesh.TextureId end
+    end
+    return entry
+end
+-- La lame portée, sans passer par un Tool : Knife Duels n'en utilise pas, le couteau est un
+-- modèle soudé au personnage. Deux reconnaissances, de la plus sûre à la plus large :
+--   model      : une pièce sous un ancêtre qui porte le nom du modèle trouvé
+--   part names : une pièce dont le nom figure parmi celles du modèle trouvé
+-- Une pièce de corps est exclue des deux.
+function changer.wornParts(look,modelName)
     local char=Players.LocalPlayer.Character
-    if not char or not next(signature) then return 0 end
-    local byName={}
-    for _,entry in ipairs(look) do byName[entry.name]=entry end
-    local done=0
+    if not char then return {},"no character" end
+    local names={}
+    for _,entry in ipairs(look or {}) do names[entry.name]=true end
+    local wanted=changer.normalise(modelName or "")
+    local byModel,byName={},{}
     for _,obj in ipairs(char:GetDescendants()) do
-        if obj:IsA("BasePart") and not obj:FindFirstAncestorOfClass("Tool") then
-            local mesh=changer.partMesh(obj)
-            if mesh and signature[mesh] then
-                local entry=byName[obj.Name] or look[1]
-                if entry and changer.paintPart(obj,entry) then done=done+1 end
+        if obj:IsA("BasePart") and not changer.body[obj.Name] then
+            local inModel=false
+            local node=obj.Parent
+            for _=1,4 do
+                if not node or node==char then break end
+                if wanted~="" and changer.normalise(node.Name)==wanted then inModel=true break end
+                node=node.Parent
             end
+            if inModel then table.insert(byModel,obj)
+            elseif names[obj.Name] then table.insert(byName,obj) end
         end
     end
-    return done
+    if #byModel>0 then return byModel,"model" end
+    return byName,"part names"
 end
 -- Réapplication : le serveur recrée l'outil au respawn et au rééquipement, et il le recrée
 -- d'origine. Sans ces deux liaisons l'apparence choisie tiendrait jusqu'au premier respawn.
@@ -1062,20 +1078,16 @@ function changer.watch()
                 end)
             end
         end))
-        -- Le couteau rangé est reconstruit sans passer par un Tool : on le rattrape à la
-        -- pièce près, et seulement quand son maillage est celui qu'on remplace.
+        -- Le couteau est reconstruit sans passer par un Tool : toute pièce qui apparaît sur
+        -- le personnage peut être la lame. On repose l'apparence en silence, une fois, avec
+        -- un verrou pour ne pas relancer cinquante fois pendant qu'un modèle se monte.
         table.insert(changer.conns,char.DescendantAdded:Connect(function(obj)
-            if not changer.equipped or not changer.lastLook then return end
-            if not obj:IsA("BasePart") then return end
-            task.defer(function()
-                if not obj.Parent or obj:FindFirstAncestorOfClass("Tool") then return end
-                local mesh=changer.partMesh(obj)
-                if not mesh or not (changer.signature or {})[mesh] then return end
-                local entry
-                for _,candidate in ipairs(changer.lastLook) do
-                    if candidate.name==obj.Name then entry=candidate break end
-                end
-                changer.paintPart(obj,entry or changer.lastLook[1])
+            if not changer.equipped or changer.pending then return end
+            if not obj:IsA("BasePart") or changer.body[obj.Name] then return end
+            changer.pending=true
+            task.delay(.15,function()
+                changer.pending=false
+                if changer.equipped then changer.equip(changer.equipped,true) end
             end)
         end))
     end
@@ -1087,19 +1099,40 @@ function changer.watch()
     end))
     if me.Character then hook(me.Character) end
 end
+-- Capture du couteau que tu portes. L'outil d'abord quand il y en a un, sinon les pièces
+-- portées : ce jeu n'utilise pas de Tool, et exiger un Tool rendait Capture inutilisable.
 function changer.capture(name)
     local tool=changer.heldTool()
-    if not tool then
-        changer.lastReport="no tool in hand or backpack"
+    if tool then
+        local look=changer.readLook(tool)
+        if look then
+            changer.looks[name]=look
+            changer.lastReport=string.format("captured %d parts from tool %s",#look,tool.Name)
+            changer.save()
+            return true
+        end
+    end
+    -- Sans Tool, on prend toute pièce du personnage qui n'est ni un corps ni un accessoire
+    -- de tête, et on la range telle quelle. Le relevé dit combien et sous quels noms.
+    local char=Players.LocalPlayer.Character
+    if not char then
+        changer.lastReport="no character"
         return false
     end
-    local look=changer.readLook(tool)
-    if not look then
-        changer.lastReport="tool "..tool.Name.." has no visible part"
+    local look,names={},{}
+    for _,obj in ipairs(char:GetDescendants()) do
+        if obj:IsA("BasePart") and not changer.body[obj.Name]
+            and not obj:FindFirstAncestorOfClass("Accessory") then
+            table.insert(look,changer.readPart(obj))
+            if #names<8 then table.insert(names,obj.Name) end
+        end
+    end
+    if #look==0 then
+        changer.lastReport="nothing on your character to capture"
         return false
     end
     changer.looks[name]=look
-    changer.lastReport=string.format("captured %d parts from %s",#look,tool.Name)
+    changer.lastReport=string.format("captured %d worn parts: %s",#look,table.concat(names,", "))
     changer.save()
     return true
 end
@@ -1150,16 +1183,17 @@ function changer.search(name,base)
                         if key==wanted then
                             local look=changer.readLook(obj)
                             if look then
-                                exact={look=look,source=label.."/"..obj.Name,kind="exact"}
+                                exact={look=look,source=label.."/"..obj.Name,
+                                    name=obj.Name,kind="exact"}
                                 break
                             end
                         elseif not partial and #key>=5 and #wanted>=5
                             and (key:find(wanted,1,true) or wanted:find(key,1,true)) then
                             local look=changer.readLook(obj)
-                            if look then partial={look=look,source=label.."/"..obj.Name,kind="partial"} end
+                            if look then partial={look=look,source=label.."/"..obj.Name,name=obj.Name,kind="partial"} end
                         elseif not generic and wantedBase~="" and key==wantedBase then
                             local look=changer.readLook(obj)
-                            if look then generic={look=look,source=label.."/"..obj.Name,kind="base"} end
+                            if look then generic={look=look,source=label.."/"..obj.Name,name=obj.Name,kind="base"} end
                         elseif #nearby<12 and wantedBase~="" and #key>=4
                             and (key:find(wantedBase,1,true) or wantedBase:find(key,1,true)) then
                             if not seen[obj.Name] then
@@ -1245,6 +1279,7 @@ function changer.equip(name,quiet,base)
         if found then
             look=found.look
             changer.source=found.source
+            changer.sourceName=found.name
             changer.kind=found.kind
             -- Un modèle de base n'est pas le skin : il dépanne pour la forme, il ne se range
             -- pas sous ce nom, sinon la carte se marquerait capturée avec la mauvaise lame.
@@ -1260,18 +1295,8 @@ function changer.equip(name,quiet,base)
         end
         return false
     end
-    local tool=changer.heldTool()
-    -- L'apparence d'origine et sa signature sont relevées avant d'écrire quoi que ce soit,
-    -- sinon la deuxième application lirait le couteau déjà remplacé et Reset serait perdu.
-    if changer.equipped~=name or not changer.originals then
-        if tool then
-            changer.originals=changer.readLook(tool)
-            changer.signature=changer.meshSignature(changer.originals)
-        end
-    end
-    local signature=changer.signature or {}
-    local tools={}
     local me=Players.LocalPlayer
+    local tools={}
     if me.Character then
         for _,obj in ipairs(me.Character:GetChildren()) do
             if obj:IsA("Tool") then table.insert(tools,obj) end
@@ -1285,19 +1310,39 @@ function changer.equip(name,quiet,base)
     end
     local done,refused=0,0
     for _,item in ipairs(tools) do
+        -- L'origine est relevée avant d'écrire : une deuxième application lirait sinon le
+        -- couteau déjà remplacé, et Reset rendrait une fausse origine.
+        if changer.equipped~=name and not changer.originals then
+            changer.originals=changer.readLook(item)
+        end
         local d,r=changer.applyLook(item,look)
         done=done+d refused=refused+r
     end
-    local loose=changer.applyLoose(signature,look)
+    -- Ce jeu ne passe pas par un Tool : la lame est un modèle soudé au personnage, en main
+    -- comme dans le dos. On la reconnaît d'abord au nom du modèle trouvé, sinon aux noms de
+    -- ses pièces, et jamais sur une pièce de corps.
+    local worn,how=changer.wornParts(look,changer.sourceName or name)
+    local loose=0
+    for _,obj in ipairs(worn) do
+        if changer.equipped~=name then
+            table.insert(changer.wornBackup,{part=obj,entry=changer.readPart(obj)})
+        end
+        local entry
+        for _,candidate in ipairs(look) do
+            if candidate.name==obj.Name then entry=candidate break end
+        end
+        if changer.paintPart(obj,entry or look[1]) then loose=loose+1 end
+    end
     if done==0 and loose==0 then
         if not quiet then
-            changer.lastReport=tool and "nothing matched on your character"
-                or "no tool in hand or backpack, and nothing matched on your character"
+            changer.lastReport="found the model, but nothing on your character matched it.  "
+                ..changer.dump("pieces portees non reconnues pour "..name)
         end
         return false
     end
     changer.equipped=name
     changer.lastLook=look
+    changer.wornHow=how
     changer.watch()
     if not quiet then
         local tag=""
@@ -1306,16 +1351,16 @@ function changer.equip(name,quiet,base)
             if changer.kind=="base" then tag=tag.."  (base model, not the skin)"
             elseif changer.kind=="partial" then tag=tag.."  (name match, check it)" end
         end
-        changer.lastReport=string.format("%d in hand, %d on the body%s%s",done,loose,
-            refused>0 and (", "..refused.." refused") or "",tag)
+        changer.lastReport=string.format("%d in tools, %d worn (%s)%s%s",done,loose,
+            changer.wornHow or "-",refused>0 and (", "..refused.." refused") or "",tag)
     end
     changer.source=nil
     changer.kind=nil
     return true
 end
 function changer.restore()
+    local me=Players.LocalPlayer
     if changer.originals then
-        local me=Players.LocalPlayer
         if me.Character then
             for _,obj in ipairs(me.Character:GetChildren()) do
                 if obj:IsA("Tool") then changer.applyLook(obj,changer.originals) end
@@ -1327,21 +1372,25 @@ function changer.restore()
                 if obj:IsA("Tool") then changer.applyLook(obj,changer.originals) end
             end
         end
-        -- Une pièce portée garde son MeshId d'origine quand c'est une MeshPart, et porte
-        -- celui du remplaçant quand le maillage passait par un SpecialMesh. On cherche donc
-        -- sur l'union des deux signatures, sinon la moitié des copies reste changée.
-        local both={}
-        for mesh in pairs(changer.signature or {}) do both[mesh]=true end
-        for mesh in pairs(changer.meshSignature(changer.lastLook)) do both[mesh]=true end
-        changer.applyLoose(both,changer.originals)
     end
+    -- Les pièces portées sont rendues une à une, depuis la sauvegarde prise sur chacune.
+    -- Passer par une signature de maillage ne suffisait pas : deux pièces d'un même couteau
+    -- peuvent porter le même nom et des couleurs différentes.
+    local back=0
+    for _,saved in ipairs(changer.wornBackup) do
+        if saved.part and saved.part.Parent and changer.paintPart(saved.part,saved.entry) then
+            back=back+1
+        end
+    end
+    changer.wornBackup={}
     changer.equipped=nil
     changer.originals=nil
     changer.lastLook=nil
-    changer.signature=nil
+    changer.sourceName=nil
+    changer.wornHow=nil
     for _,conn in ipairs(changer.conns) do conn:Disconnect() end
     changer.conns={}
-    changer.lastReport="original look restored"
+    changer.lastReport=string.format("original restored, %d worn parts back",back)
 end
 function changer.save()
     local ok,encoded=pcall(function()
