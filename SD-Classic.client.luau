@@ -298,8 +298,10 @@ local tab,section=1,2
 local function page() return pages[(tab-1)*#cats+section] end
 -- Réglages de visée, communs aux trois profils.
 local function defaultAim()
+    -- lead : avance de visée en millisecondes. 80 est un point de départ à calibrer, pas une
+    -- valeur mesurée sur ton build. speed : vitesse du couteau en studs/s, 0 = non renseignée.
     return {on=false,part="Head",fov=120,smooth=0,activation="Right Click",key="None",
-        los=true,ignoreTeam=true,circle=true}
+        los=true,ignoreTeam=true,circle=true,lead=80,speed=0}
 end
 local aim=defaultAim()
 local function aimKey(d) return d.activation=="Hold Key" end
@@ -518,7 +520,7 @@ local function drawAimPreview(parent,e,fg,accent)
         oval(parent,cx,211,2*r,2*r,accent,4,1,.25)
     end
     label(parent,"Valeur",string.format("FOV %d px   Smoothing %d",e.fov,e.smooth),10,350,214,16,11,fg,false,center)
-    label(parent,"Valeur",e.activation,10,368,214,16,11,fg,false,center)
+    label(parent,"Valeur",string.format("%s   ·   Lead %d ms",e.activation,e.lead or 0),10,368,214,16,11,fg,false,center)
 end
 local function drawPreview(parent,e,text,accent)
     local cx=117
@@ -530,7 +532,6 @@ local function drawPreview(parent,e,text,accent)
     if e.on and e.fill then box(cx-86,130,172,270,e.color,2,.81) end
     -- Emplacement personnel : personnage 3D du joueur local, ou image fixe si une image est fournie.
     previewSlot(parent)
-    if not e.on then return end
     if not e.on then return end
     if e.name and NOM_PERSONNAGE~="" then
         label(parent,"Nom",NOM_PERSONNAGE,6,51,222,18,13,text,true,center)
@@ -577,7 +578,7 @@ local overlays={
     {"ESP Color","color","color",199},{"Thickness","thickness","number",228,1,4,"%d px"},
     {"Name","name","toggle",257},{"Health Bar","hp","toggle",286},{"Distance","distance","toggle",315},
     {"Skeleton","skeleton","toggle",344},{"Tracer","tracer","toggle",373},{"Box Fill","fill","toggle",402},
-    {"Glow","glow","toggle",431},{"Reset Settings","reset","button",460}
+    {"Chams","glow","toggle",431},{"Reset Settings","reset","button",460}
 }
 local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview Distance","meters","number",461,1,300,"%d m"}}
 -- COMBAT : réglages affichés seulement, ils n'agissent pas sur le jeu.
@@ -598,7 +599,9 @@ local aimOptions={
     {"Check Line of Sight","los","toggle",257},
     {"Skip Teammates","ignoreTeam","toggle",286},
     {"Show FOV Circle","circle","toggle",315},
-    {"Reset Settings","reset","button",344}
+    {"Prediction","lead","number",344,0,400,"%d ms"},
+    {"Knife Speed","speed","number",373,0,400,"%d studs/s"},
+    {"Reset Settings","reset","button",402}
 }
 local visuals={
     {"Dark Interface","dark","toggle",112},{"Primary Color","primary","color",141},
@@ -1017,12 +1020,30 @@ end
 -- SDAim : sans cet état, le lissage repartirait de la direction du joueur à chaque frame et
 -- se figerait à une fraction du trajet au lieu de converger.
 local aimLook
+-- Avance de visée. Le couteau a un temps de vol, et l'état répliqué d'une cible distante est
+-- en retard de l'interpolation réseau : viser la position lue fait rater une cible qui saute
+-- ou qui court. Aucune vitesse de projectile n'est supposée, les deux durées sont réglables.
+local function leadPosition(part,e,origin)
+    local seconds=(e.lead or 0)/1000
+    if (e.speed or 0)>0 then
+        seconds=seconds+(part.Position-origin).Magnitude/e.speed
+    end
+    if seconds<=0 then return part.Position end
+    local ok,velocity=pcall(function() return part.AssemblyLinearVelocity end)
+    if not ok or typeof(velocity)~="Vector3" then velocity=part.Velocity end
+    local size=velocity.Magnitude
+    -- Lecture partielle ou vitesse aberrante : on vise la position brute plutôt que le vide.
+    if size~=size or size==math.huge or size<=0 then return part.Position end
+    local offset=velocity*seconds
+    if offset.Magnitude>50 then offset=offset.Unit*50 end
+    return part.Position+offset
+end
 local function moveToward(char,e,dt,snap)
     local cam=char and workspace.CurrentCamera
     local part=cam and aimPart(char,e)
     if not part then aimLook=nil return end
     local origin=cam.CFrame.Position
-    local goal=CFrame.lookAt(origin,part.Position,cam.CFrame.UpVector)
+    local goal=CFrame.lookAt(origin,leadPosition(part,e,origin),cam.CFrame.UpVector)
     if snap or e.smooth==0 then
         aimLook=goal
     else
@@ -1048,6 +1069,227 @@ connect(UIS.InputBegan,function(input,processed)
     local button=holdButtons[aim.activation]
     if not button or input.UserInputType~=button then return end
     if aim.on and not main.Visible then moveToward(pickTarget(aim),aim,0,true) end
+end)
+-- ESP monde. Les trois onglets sont trois profils indépendants : 1 Enemies, 2 Teammates,
+-- 3 Self. Chaque joueur est dessiné avec le profil qui correspond à sa relation avec toi.
+local espLayer=new("Frame",canvas,{Name="ESP",Position=UDim2.fromScale(0,0),Size=UDim2.fromScale(1,1),
+    BackgroundTransparency=1,BorderSizePixel=0,ZIndex=0})
+local function espProfile(p)
+    local me=Players.LocalPlayer
+    if p==me then return pages[2*#cats+2].esp end
+    if #Teams:GetTeams()>=2 and me.Team and p.Team and me.Team==p.Team then return pages[#cats+2].esp end
+    return pages[2].esp
+end
+-- R15 d'abord, R6 ensuite. Une paire dont une pièce manque est simplement sautée.
+local bonePairs={
+    {"Head","UpperTorso"},{"UpperTorso","LowerTorso"},
+    {"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},
+    {"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},
+    {"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},
+    {"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},
+    {"Head","Torso"},{"Torso","Left Arm"},{"Torso","Right Arm"},{"Torso","Left Leg"},{"Torso","Right Leg"},
+}
+local boxCorners={}
+for _,sx in ipairs({-1,1}) do for _,sy in ipairs({-1,1}) do for _,sz in ipairs({-1,1}) do
+    table.insert(boxCorners,{sx,sy,sz})
+end end end
+-- Primitives en pixels réels : frame() travaille en unités de grille, pas utilisable ici.
+local function espFrame(parent,name,z)
+    return new("Frame",parent,{Name=name,BackgroundColor3=white,BorderSizePixel=0,
+        ZIndex=z,Visible=false,AnchorPoint=V(0,0)})
+end
+local function espLabel(parent,name,z)
+    return new("TextLabel",parent,{Name=name,BackgroundTransparency=1,Text="",AutoLocalize=false,
+        Font=Enum.Font.BuilderSansBold,TextSize=13,TextColor3=white,ZIndex=z,Visible=false,
+        TextStrokeTransparency=.35,TextStrokeColor3=black,TextXAlignment=center})
+end
+local function espLine(obj,x1,y1,x2,y2,thick)
+    local dx,dy=x2-x1,y2-y1
+    local length=math.sqrt(dx*dx+dy*dy)
+    obj.AnchorPoint=V(.5,.5)
+    obj.Position=UDim2.fromOffset(round((x1+x2)/2),round((y1+y2)/2))
+    obj.Size=UDim2.fromOffset(round(length),thick)
+    obj.Rotation=math.deg(math.atan2(dy,dx))
+    obj.Visible=true
+end
+local function espRect(obj,x,y,w,h)
+    obj.AnchorPoint=V(0,0)
+    obj.Rotation=0
+    obj.Position=UDim2.fromOffset(round(x),round(y))
+    obj.Size=UDim2.fromOffset(math.max(1,round(w)),math.max(1,round(h)))
+    obj.Visible=true
+end
+local espCache={}
+local function buildEspRecord()
+    local holder=new("Frame",espLayer,{Name="Cible",Size=UDim2.fromScale(1,1),
+        BackgroundTransparency=1,BorderSizePixel=0,ZIndex=1,Visible=false})
+    local rec={holder=holder,edges={},bones={}}
+    rec.fill=espFrame(holder,"Remplissage",1)
+    for i=1,8 do rec.edges[i]=espFrame(holder,"Bord",3) end
+    for i=1,#bonePairs do rec.bones[i]=espFrame(holder,"Os",3) end
+    rec.hpBack=espFrame(holder,"Fond",2)
+    rec.hpFill=espFrame(holder,"Vie",3)
+    rec.tracer=espFrame(holder,"Trace",2)
+    rec.name=espLabel(holder,"Nom",4)
+    rec.dist=espLabel(holder,"Distance",4)
+    rec.chams=new("Highlight",holder,{Name="Chams",Enabled=false,
+        DepthMode=Enum.HighlightDepthMode.AlwaysOnTop,FillTransparency=.45,OutlineTransparency=0})
+    return rec
+end
+local function releaseEsp(p)
+    local rec=espCache[p]
+    if not rec then return end
+    rec.holder:Destroy()
+    espCache[p]=nil
+end
+local function hideEsp(rec)
+    rec.holder.Visible=false
+    rec.chams.Enabled=false
+    rec.chams.Adornee=nil
+end
+local function stepEsp()
+    local cam=workspace.CurrentCamera
+    if not cam then return end
+    local me=Players.LocalPlayer
+    local origin=cam.CFrame.Position
+    local viewport=cam.ViewportSize
+    for p in pairs(espCache) do
+        if p.Parent~=Players then releaseEsp(p) end
+    end
+    for _,p in ipairs(Players:GetPlayers()) do
+        local e=espProfile(p)
+        local char=p.Character
+        local hum=char and char:FindFirstChildOfClass("Humanoid")
+        local root=char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart)
+        local live=e.on and char and char.Parent and hum and hum.Health>0 and root
+        if not live then
+            if espCache[p] then hideEsp(espCache[p]) end
+        else
+            local rec=espCache[p]
+            if not rec then rec=buildEspRecord() espCache[p]=rec end
+            local ok,cf,size=pcall(function()
+                local a,b=char:GetBoundingBox()
+                return a,b
+            end)
+            local boxed=false
+            local x1,y1,x2,y2=0,0,0,0
+            if ok and typeof(cf)=="CFrame" and typeof(size)=="Vector3" then
+                local hx,hy,hz=size.X/2,size.Y/2,size.Z/2
+                local minX,minY,maxX,maxY=math.huge,math.huge,-math.huge,-math.huge
+                local infront=true
+                for _,c in ipairs(boxCorners) do
+                    local point=(cf*CFrame.new(c[1]*hx,c[2]*hy,c[3]*hz)).Position
+                    local v=cam:WorldToViewportPoint(point)
+                    -- Un seul coin derrière la caméra et les coordonnées des autres
+                    -- deviennent des miroirs : on préfère ne rien tracer.
+                    if v.Z<=0 then infront=false break end
+                    if v.X<minX then minX=v.X end
+                    if v.Y<minY then minY=v.Y end
+                    if v.X>maxX then maxX=v.X end
+                    if v.Y>maxY then maxY=v.Y end
+                end
+                if infront and maxX>minX and maxY>minY then
+                    boxed=true
+                    x1,y1,x2,y2=minX,minY,maxX,maxY
+                end
+            end
+            rec.chams.Adornee=e.glow and char or nil
+            rec.chams.Enabled=e.glow or false
+            if e.glow then
+                rec.chams.FillColor=e.color
+                rec.chams.OutlineColor=e.color
+            end
+            if not boxed then
+                rec.holder.Visible=false
+            else
+                rec.holder.Visible=true
+                local w,h=x2-x1,y2-y1
+                local t=math.clamp(round(e.thickness or 1),1,4)
+                for _,obj in ipairs(rec.edges) do obj.Visible=false obj.BackgroundColor3=e.color obj.BackgroundTransparency=0 end
+                for _,obj in ipairs(rec.bones) do obj.Visible=false obj.BackgroundColor3=e.color obj.BackgroundTransparency=0 end
+                if e.box and e.style=="Full" then
+                    espRect(rec.edges[1],x1,y1,w,t)
+                    espRect(rec.edges[2],x1,y2-t,w,t)
+                    espRect(rec.edges[3],x1,y1,t,h)
+                    espRect(rec.edges[4],x2-t,y1,t,h)
+                elseif e.box then
+                    local cw,ch=w*.28,h*.22
+                    espRect(rec.edges[1],x1,y1,cw,t)      espRect(rec.edges[2],x1,y1,t,ch)
+                    espRect(rec.edges[3],x2-cw,y1,cw,t)   espRect(rec.edges[4],x2-t,y1,t,ch)
+                    espRect(rec.edges[5],x1,y2-t,cw,t)    espRect(rec.edges[6],x1,y2-ch,t,ch)
+                    espRect(rec.edges[7],x2-cw,y2-t,cw,t) espRect(rec.edges[8],x2-t,y2-ch,t,ch)
+                end
+                if e.fill then
+                    espRect(rec.fill,x1,y1,w,h)
+                    rec.fill.BackgroundColor3=e.color
+                    rec.fill.BackgroundTransparency=.81
+                else
+                    rec.fill.Visible=false
+                end
+                if e.hp then
+                    local ratio=math.clamp(hum.Health/math.max(1,hum.MaxHealth),0,1)
+                    espRect(rec.hpBack,x1-7,y1,3,h)
+                    rec.hpBack.BackgroundColor3=black
+                    rec.hpBack.BackgroundTransparency=.35
+                    local filled=math.max(1,h*ratio)
+                    espRect(rec.hpFill,x1-7,y1+h-filled,3,filled)
+                    rec.hpFill.BackgroundColor3=rgb(255,73,71):Lerp(rgb(57,250,146),ratio)
+                    rec.hpFill.BackgroundTransparency=0
+                else
+                    rec.hpBack.Visible=false
+                    rec.hpFill.Visible=false
+                end
+                if e.name then
+                    rec.name.Text=p.DisplayName~="" and p.DisplayName or p.Name
+                    rec.name.TextColor3=e.color
+                    rec.name.Position=UDim2.fromOffset(round(x1+w/2),round(y1-17))
+                    rec.name.Size=UDim2.fromOffset(1,14)
+                    rec.name.AnchorPoint=V(.5,0)
+                    rec.name.AutomaticSize=Enum.AutomaticSize.X
+                    rec.name.Visible=true
+                else
+                    rec.name.Visible=false
+                end
+                if e.distance then
+                    local metres=round((root.Position-origin).Magnitude*.28)
+                    rec.dist.Text=metres.." m"
+                    rec.dist.TextColor3=e.color
+                    rec.dist.Position=UDim2.fromOffset(round(x1+w/2),round(y2+3))
+                    rec.dist.Size=UDim2.fromOffset(1,14)
+                    rec.dist.AnchorPoint=V(.5,0)
+                    rec.dist.AutomaticSize=Enum.AutomaticSize.X
+                    rec.dist.Visible=true
+                else
+                    rec.dist.Visible=false
+                end
+                if e.tracer then
+                    rec.tracer.BackgroundColor3=e.color
+                    rec.tracer.BackgroundTransparency=0
+                    espLine(rec.tracer,viewport.X/2,viewport.Y,x1+w/2,y2,t)
+                else
+                    rec.tracer.Visible=false
+                end
+                if e.skeleton then
+                    for i,pair in ipairs(bonePairs) do
+                        local a=char:FindFirstChild(pair[1])
+                        local b=char:FindFirstChild(pair[2])
+                        if a and b and a:IsA("BasePart") and b:IsA("BasePart") then
+                            local va=cam:WorldToViewportPoint(a.Position)
+                            local vb=cam:WorldToViewportPoint(b.Position)
+                            if va.Z>0 and vb.Z>0 then
+                                espLine(rec.bones[i],va.X,va.Y,vb.X,vb.Y,math.max(1,t-1))
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+RunService:BindToRenderStep("SDEsp",Enum.RenderPriority.Last.Value,stepEsp)
+screen.Destroying:Connect(function()
+    RunService:UnbindFromRenderStep("SDEsp")
+    for p in pairs(espCache) do releaseEsp(p) end
 end)
 screen.Destroying:Connect(function()
     currentRender=currentRender+1
