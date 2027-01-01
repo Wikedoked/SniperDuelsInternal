@@ -886,7 +886,7 @@ local IMAGES_GANTS={}
 -- relevé, pour qu'une question « quelle version tourne » ait une réponse et pas une
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
-    equipped=nil,originals=nil,conns={},lastReport="",lines={},version="2027-01-01.7"}
+    equipped=nil,originals=nil,conns={},lastReport="",lines={},version="2027-01-01.8"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1180,8 +1180,9 @@ end
 -- pas coûter le relevé.
 function changer.say(text)
     table.insert(changer.lines,text)
-    pcall(print,"[SD] "..text)
-    pcall(warn,"[SD] "..text)
+    -- Une seule ligne par message : print d'abord, warn seulement s'il a échoué. Les deux
+    -- doublaient chaque ligne du relevé, ce qui le rend deux fois plus long à coller.
+    if not pcall(print,"[SD] "..text) then pcall(warn,"[SD] "..text) end
 end
 -- Relevé écrit quand rien n'a été trouvé : ce que le client a réellement sous la main.
 -- Sans ça on en serait à deviner où le jeu range ses couteaux, et deviner est interdit ici.
@@ -2770,8 +2771,9 @@ loadConfig()
 -- Bannière de chargement : elle dit quelle version tourne, et elle sert de test de console.
 -- Rien ici, c'est que ta console n'affiche ni print ni warn, et le relevé se lira alors
 -- dans SD-Classic.dump.txt.
-pcall(print,"[SD] SD-Classic charge  ·  build "..changer.version)
-pcall(warn,"[SD] SD-Classic charge  ·  build "..changer.version)
+if not pcall(print,"[SD] SD-Classic charge  ·  build "..changer.version) then
+    pcall(warn,"[SD] SD-Classic charge  ·  build "..changer.version)
+end
 -- Relecture périodique : toutes les voies de modification sont couvertes sans toucher
 -- à chaque gestionnaire, et l'écriture n'a lieu que si le contenu a changé.
 task.spawn(function()
