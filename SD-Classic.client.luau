@@ -882,8 +882,11 @@ local IMAGES_GANTS={}
 -- donc toi seul vois le couteau changé. Une entrée jamais capturée reste vide et sa carte
 -- garde son emplacement de rareté.
 -- Un seul local : le chunk principal est à quelques registres de la limite de 200 locals.
+-- version : bumpée à chaque livraison. Elle s'imprime au chargement et se lit dans le
+-- relevé, pour qu'une question « quelle version tourne » ait une réponse et pas une
+-- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
-    equipped=nil,originals=nil,conns={},lastReport=""}
+    equipped=nil,originals=nil,conns={},lastReport="",lines={},version="2027-01-01.7"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1172,30 +1175,55 @@ function changer.search(name,base)
     changer.nearby=nearby
     return exact or partial or generic
 end
--- Relevé imprimé quand rien n'a été trouvé : ce que le client a réellement sous la main.
+-- Le relevé part sur trois voies, parce qu'aucune n'est garantie : print et warn pour la
+-- console de l'executeur, et un fichier quand writefile existe. Une console muette ne doit
+-- pas coûter le relevé.
+function changer.say(text)
+    table.insert(changer.lines,text)
+    pcall(print,"[SD] "..text)
+    pcall(warn,"[SD] "..text)
+end
+-- Relevé écrit quand rien n'a été trouvé : ce que le client a réellement sous la main.
 -- Sans ça on en serait à deviner où le jeu range ses couteaux, et deviner est interdit ici.
+-- Rend un résumé court, que la fiche affiche même si aucune console n'est visible.
 function changer.dump()
-    warn("[SD] aucun modele trouve. Inventaire de ce que le client expose :")
+    changer.lines={}
+    changer.say("releve du "..os.date("%H:%M:%S").."  ·  build "..changer.version)
+    changer.say("aucun modele trouve pour ce couteau. Inventaire du client :")
+    local summary={}
     for _,pair in ipairs({{game:GetService("ReplicatedStorage"),"ReplicatedStorage"},
         {game:GetService("ReplicatedFirst"),"ReplicatedFirst"},
-        {game:GetService("Lighting"),"Lighting"}}) do
+        {game:GetService("Lighting"),"Lighting"},
+        {Players.LocalPlayer:FindFirstChildOfClass("Backpack"),"Backpack"}}) do
         local root,label=pair[1],pair[2]
         if root then
             local children=root:GetChildren()
-            warn(string.format("[SD] %s : %d enfants",label,#children))
+            table.insert(summary,string.format("%s %d",label:sub(1,2),#children))
+            changer.say(string.format("%s : %d enfants",label,#children))
             for i,obj in ipairs(children) do
-                if i>25 then warn("[SD]   ...") break end
-                warn(string.format("[SD]   %-34s %s",obj.Name,obj.ClassName))
+                if i>30 then changer.say("  ... et "..(#children-30).." autres") break end
+                changer.say(string.format("  %-34s %s",obj.Name,obj.ClassName))
             end
+        else
+            changer.say(label.." : absent")
         end
     end
     local list=changer.nearby or {}
     if #list>0 then
-        warn("[SD] noms approchants rencontres :")
-        for _,entry in ipairs(list) do warn("[SD]   "..entry) end
+        changer.say("noms approchants rencontres :")
+        for _,entry in ipairs(list) do changer.say("  "..entry) end
     else
-        warn("[SD] aucun nom approchant. Les modeles ne sont pas repliques au client.")
+        changer.say("aucun nom approchant : les modeles ne sont pas repliques au client.")
     end
+    local written=false
+    if canStore then
+        local ok=pcall(fnWrite,"SD-Classic.dump.txt",table.concat(changer.lines,"\n"))
+        written=ok and true or false
+        changer.say(written and "releve ecrit dans SD-Classic.dump.txt"
+            or "writefile a refuse : le releve reste en console")
+    end
+    return string.format("%s  ·  %d near  ·  %s",table.concat(summary," "),#list,
+        written and "dump.txt written" or "console only")
 end
 function changer.equip(name,quiet,base)
     local look=changer.looks[name]
@@ -1216,11 +1244,7 @@ function changer.equip(name,quiet,base)
     end
     if not look then
         if not quiet then
-            local list=changer.nearby or {}
-            changer.lastReport=(#list>0)
-                and ("not found. Nearest names printed in the console: "..list[1])
-                or "not found anywhere the client can read. Inventory printed in the console."
-            changer.dump()
+            changer.lastReport="not found.  "..changer.dump()
         end
         return false
     end
@@ -2743,6 +2767,11 @@ presetDelete=function(name)
     presetsWrite()
 end
 loadConfig()
+-- Bannière de chargement : elle dit quelle version tourne, et elle sert de test de console.
+-- Rien ici, c'est que ta console n'affiche ni print ni warn, et le relevé se lira alors
+-- dans SD-Classic.dump.txt.
+pcall(print,"[SD] SD-Classic charge  ·  build "..changer.version)
+pcall(warn,"[SD] SD-Classic charge  ·  build "..changer.version)
 -- Relecture périodique : toutes les voies de modification sont couvertes sans toucher
 -- à chaque gestionnaire, et l'écriture n'a lieu que si le contenu a changé.
 task.spawn(function()
