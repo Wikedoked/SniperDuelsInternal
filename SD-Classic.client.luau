@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.24"}
+    models={},clones={},hidden={},version="2027-01-02.25"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2556,20 +2556,7 @@ end
 -- Déclaré ici, rempli plus bas : pickTarget a besoin du solveur pour tester le cercle sur
 -- le point réellement visé, et il est écrit avant lui.
 local solver
--- Cible encore vivante ? La santé seule ne suffit pas : elle est répliquée avec du retard,
--- et un personnage peut rester en place le temps de son animation de mort. On rejette dès
--- que l'un des signes est là, pour que le verrou lâche à l'instant du kill et pas une
--- demi-seconde plus tard sur un cadavre.
-local function aliveTarget(char,hum)
-    if not char or not char.Parent then return false end
-    if not hum or not hum.Parent then return false end
-    if hum.Health<=0 then return false end
-    local ok,state=pcall(function() return hum:GetState() end)
-    if ok and state==Enum.HumanoidStateType.Dead then return false end
-    -- Plus de tête, plus de cible : le jeu démonte le personnage avant de le retirer.
-    if not char:FindFirstChild("Head") then return false end
-    return true
-end
+
 local locked
 -- Tolérance de perte de vue, en secondes. Un mur qui passe devant la tête pendant deux
 -- frames, un saut derrière une caisse, et la cible redevient visible : lâcher le verrou
@@ -2585,7 +2572,7 @@ local function pickTarget(e,dt)
     local center=cam.ViewportSize/2
     -- Le verrou est relâché dès que sa cible n'est plus valable, sans attendre le balayage :
     -- tué, déconnecté ou personnage retiré, il ne doit rien en rester.
-    if locked and not aliveTarget(locked,locked:FindFirstChildOfClass("Humanoid")) then
+    if locked and not solver.alive(locked,locked:FindFirstChildOfClass("Humanoid")) then
         locked=nil
         lockedGrace=0
     end
@@ -2594,7 +2581,7 @@ local function pickTarget(e,dt)
     for _,p in ipairs(Players:GetPlayers()) do
         local char=p.Character
         local hum=char and char:FindFirstChildOfClass("Humanoid")
-        local alive=p~=me and aliveTarget(char,hum)
+        local alive=p~=me and solver.alive(char,hum)
         local part=alive and hostile(p,e) and aimPart(char,e)
         if part then
             -- Le cercle se teste sur le point réellement visé, avance comprise. Testé sur la
@@ -2644,6 +2631,21 @@ local aimLook
 -- Résolution du point de visée. Un seul local : le chunk principal est à une poignée de
 -- registres de la limite de 200 locals, neuf fonctions nommées la dépassaient.
 solver={hands={"RightHand","Right Arm","LeftHand","Left Arm"},warned=false}
+-- Cible encore vivante ? La santé seule ne suffit pas : elle est répliquée avec du retard,
+-- et un personnage peut rester en place le temps de son animation de mort. On rejette dès
+-- que l'un des signes est là, pour que le verrou lâche à l'instant du kill et pas une
+-- demi-seconde plus tard sur un cadavre. Champ de solver et non local : le chunk principal
+-- est à la limite des 200 locals de Luau.
+function solver.alive(char,hum)
+    if not char or not char.Parent then return false end
+    if not hum or not hum.Parent then return false end
+    if hum.Health<=0 then return false end
+    local ok,state=pcall(function() return hum:GetState() end)
+    if ok and state==Enum.HumanoidStateType.Dead then return false end
+    -- Plus de tête, plus de cible : le jeu démonte le personnage avant de le retirer.
+    if not char:FindFirstChild("Head") then return false end
+    return true
+end
 -- Point de départ du projectile. La lame quitte la main, pas la caméra : en troisième
 -- personne l'écart vaut plusieurs studs, et viser depuis la caméra envoie le couteau
 -- parallèlement au regard, décalé d'autant. C'est le décalage latéral qui reste alors que
@@ -2846,7 +2848,7 @@ local function silentPick()
     for _,p in ipairs(Players:GetPlayers()) do
         local char=p.Character
         local hum=char and char:FindFirstChildOfClass("Humanoid")
-        local alive=p~=me and aliveTarget(char,hum)
+        local alive=p~=me and solver.alive(char,hum)
         local part=alive and hostile(p,silent) and aimPart(char,silent)
         if part then
             local v,onScreen=cam:WorldToViewportPoint(part.Position)
@@ -2858,18 +2860,47 @@ local function silentPick()
     end
     return best
 end
-local silentState={hooked=false,logging=false,seen={}}
+local silentState={hooked=false,logging=false,seen={},dead=false}
 local function silentReady()
-    return silent.on and not main.Visible
+    return silent.on and not main.Visible and not silentState.dead
 end
--- Remplace le premier Vector3 ou CFrame de la liste, ou celui d'indice demandé.
+-- Le relevé du 2 janvier 2027 montre ReplicatedStorage.CombatNet avec des paires de noms
+-- qui ne diffèrent que par un caractère invisible : C_d284c2a4 et C_d284c2a4 plus un
+-- U+200B. Un nom recopié à la main ne correspondra jamais à celui qui porte le caractère.
+-- On compare donc sur les seuls caractères imprimables ASCII.
+function silentState.plain(text)
+    if type(text)~="string" then return "" end
+    return (text:gsub("[^%w%p]",""):gsub("%s",""))
+end
+-- Nom lisible pour le journal : les caractères hors ASCII sont rendus en \uXXXX, sinon les
+-- deux jumeaux s'affichent à l'identique dans la console et restent indiscernables.
+function silentState.escape(text)
+    if type(text)~="string" then return "?" end
+    return (text:gsub("[\128-\255\1-\31]",function(c)
+        return string.format("\\x%02X",string.byte(c))
+    end))
+end
+-- Remplace le premier Vector3 ou CFrame trouvé, y compris à l'intérieur d'une table.
+-- Les paquets de ce jeu passent par Packages.net et Packages.comm, qui emballent souvent
+-- les arguments dans une table : chercher au seul premier niveau ratait la cible.
+local function redirectValue(value,target)
+    local kind=typeof(value)
+    if kind=="Vector3" then return target.Position,true end
+    if kind=="CFrame" then return CFrame.lookAt(value.Position,target.Position),true end
+    if kind=="table" then
+        for key,inner in pairs(value) do
+            local replaced,done=redirectValue(inner,target)
+            if done then value[key]=replaced return value,true end
+        end
+    end
+    return value,false
+end
 local function redirectArgs(args,count,target)
     local index=silent.argindex
     local function swap(i)
-        local kind=typeof(args[i])
-        if kind=="Vector3" then args[i]=target.Position return true end
-        if kind=="CFrame" then args[i]=CFrame.lookAt(args[i].Position,target.Position) return true end
-        return false
+        local replaced,done=redirectValue(args[i],target)
+        if done then args[i]=replaced end
+        return done
     end
     if index>0 then return index<=count and swap(index) end
     for i=1,count do
@@ -2894,12 +2925,32 @@ installSilent=function()
             local method=getnc()
             if checkc and checkc() then return oldNamecall(self,...) end
             if silentState.logging and (method=="FireServer" or method=="InvokeServer") then
-                local key=tostring(self)
+                local okName,rawName=pcall(function() return self.Name end)
+                local key=(okName and rawName or tostring(self))
                 if not silentState.seen[key] then
                     silentState.seen[key]=true
                     local kinds={}
-                    for i,v in ipairs({...}) do kinds[i]=i..":"..typeof(v) end
-                    warn("[SD] "..method.." -> "..key.."  "..table.concat(kinds,"  "))
+                    -- table.pack et non ipairs : un nil au milieu coupait l'énumération et
+                    -- la moitié des arguments n'apparaissait jamais dans le journal.
+                    local packed=table.pack(...)
+                    for i=1,packed.n do
+                        local v=packed[i]
+                        local kind=typeof(v)
+                        local shown=kind
+                        if kind=="Vector3" or kind=="CFrame" or kind=="number"
+                            or kind=="string" or kind=="boolean" then
+                            shown=kind.."="..tostring(v)
+                        elseif kind=="table" then
+                            local keys=0
+                            for _ in pairs(v) do keys=keys+1 end
+                            shown="table["..keys.."]"
+                        elseif kind=="Instance" then
+                            shown="Instance:"..v.ClassName
+                        end
+                        kinds[i]=i..":"..shown
+                    end
+                    changer.say(method.." -> "..silentState.escape(key)
+                        .."  "..table.concat(kinds,"  "))
                 end
             end
             if silentReady() then
@@ -2907,7 +2958,9 @@ installSilent=function()
                     local named=silent.remote==""
                     if not named then
                         local okName,name=pcall(function() return self.Name end)
-                        named=okName and name==silent.remote
+                        -- Comparaison sur les caractères imprimables : le nom que tu tapes
+                        -- ne peut pas contenir le U+200B que porte le vrai remote.
+                        named=okName and silentState.plain(name)==silentState.plain(silent.remote)
                     end
                     if named then
                         local target=silentPick()
@@ -2968,10 +3021,19 @@ end
 logRemotes=function(seconds)
     silentState.seen={}
     silentState.logging=true
-    warn("[SD] enregistrement des remotes pendant "..seconds.."s : lance un couteau")
+    changer.say("--- enregistrement des remotes, "..seconds.."s : lance un couteau ---")
     task.delay(seconds,function()
         silentState.logging=false
-        warn("[SD] enregistrement terminé")
+        local count=0
+        for _ in pairs(silentState.seen) do count=count+1 end
+        changer.say("enregistrement termine, "..count.." remotes distincts")
+        if count==0 then
+            changer.say("aucun remote vu : soit les accroches ne sont pas installees,")
+            changer.say("soit le jeu passe par un wrapper qui appelle FireServer hors de")
+            changer.say("ton contexte. Regarde ReplicatedStorage.CombatNet dans ce cas.")
+        end
+        -- Le journal part par les mêmes voies que le reste : fichier et presse-papiers.
+        changer.flush()
     end)
 end
 connect(UIS.InputBegan,function(input,processed)
@@ -3246,6 +3308,11 @@ screen.Destroying:Connect(function()
     RunService:UnbindFromRenderStep("SDMisc")
     RunService:UnbindFromRenderStep("SDStretch")
     RunService:UnbindFromRenderStep("SDClean")
+    -- Les accroches du silent aim restent en place dans la métatable : on ne peut pas les
+    -- retirer proprement sans risquer d'écraser celles d'un autre script. Ce drapeau les
+    -- fait passer en transparent, ce qui revient au même sans toucher à la métatable.
+    silentState.dead=true
+    silentState.logging=false
     -- La réapplication se reconnecte elle-même : sans ce drapeau elle survivrait au menu.
     stretchState.stop=true
     if stretchState.conn then stretchState.conn:Disconnect() stretchState.conn=nil end
