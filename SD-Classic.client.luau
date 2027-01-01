@@ -1043,10 +1043,58 @@ function changer.capture(name)
     changer.save()
     return true
 end
+-- Recherche du couteau dans ce que le client a déjà sous la main. Le jeu doit garder ses
+-- modèles quelque part pour afficher sa boutique et pour équiper les couteaux possédés :
+-- s'ils sont répliqués, on les lit. Aucune pièce n'est créée, aucun nom n'est supposé, la
+-- correspondance se fait sur le nom exact du catalogue après normalisation.
+function changer.search(name)
+    local wanted=changer.normalise(name)
+    local budget=40000
+    local function sweep(root,label)
+        if not root then return nil end
+        local ok,result=pcall(function()
+            for _,obj in ipairs(root:GetDescendants()) do
+                budget=budget-1
+                if budget<=0 then return nil end
+                if changer.normalise(obj.Name)==wanted
+                    and (obj:IsA("Model") or obj:IsA("Tool") or obj:IsA("Folder") or obj:IsA("BasePart")) then
+                    local look=changer.readLook(obj)
+                    if look then return {look=look,source=label.."/"..obj.Name} end
+                end
+            end
+            return nil
+        end)
+        if ok then return result end
+        return nil
+    end
+    local found=sweep(game:GetService("ReplicatedStorage"),"ReplicatedStorage")
+        or sweep(game:GetService("ReplicatedFirst"),"ReplicatedFirst")
+        or sweep(game:GetService("Lighting"),"Lighting")
+    if found then return found end
+    -- Un joueur qui tient ce couteau dans la partie en est une source valable.
+    for _,p in ipairs(Players:GetPlayers()) do
+        found=sweep(p.Character,"player "..p.Name)
+            or sweep(p:FindFirstChildOfClass("Backpack"),"backpack "..p.Name)
+        if found then return found end
+    end
+    return sweep(workspace,"workspace")
+end
 function changer.equip(name,quiet)
     local look=changer.looks[name]
     if not look then
-        if not quiet then changer.lastReport="nothing captured for this one yet" end
+        -- Jamais capturé : on va le chercher dans le jeu avant d'abandonner.
+        local found=changer.search(name)
+        if found then
+            look=found.look
+            changer.looks[name]=look
+            changer.source=found.source
+            changer.save()
+        end
+    end
+    if not look then
+        if not quiet then
+            changer.lastReport="not captured, and no model by that name in ReplicatedStorage, Lighting, the players or workspace"
+        end
         return false
     end
     local tool=changer.heldTool()
@@ -1061,9 +1109,11 @@ function changer.equip(name,quiet)
     changer.equipped=name
     changer.watch()
     if not quiet then
-        changer.lastReport=string.format("%d parts changed%s",done,
-            refused>0 and (", "..refused.." refused by the engine") or "")
+        changer.lastReport=string.format("%d parts changed%s%s",done,
+            refused>0 and (", "..refused.." refused by the engine") or "",
+            changer.source and ("  ·  from "..changer.source) or "")
     end
+    changer.source=nil
     return true
 end
 function changer.restore()
@@ -1524,8 +1574,10 @@ paint=function()
             label(card,"Nom",entry[2],10,132,240,20,13,white,true,center)
             label(card,"Detail",entry[3].."  ·  "..rarete[1],10,154,240,14,11,rarete[2],false,center)
             local status=label(card,"Etat",
-                changer.looks[entry[2]] and "captured, ready to equip" or "not captured yet",
-                10,206,240,16,10,muted,false,center)
+                changer.looks[entry[2]] and "captured, ready to equip"
+                or "not captured yet. Equip will look for the model in the game first.",
+                10,204,240,30,10,muted,false,center)
+            status.TextWrapped=true
             local function act(ax,aw,text,fn)
                 corner(frame(card,"Fond",ax,176,aw,26,edge,.9,3),radius+1)
                 label(card,"Libelle",text,ax,176,aw,26,11,fg,true,center,4)
