@@ -1104,53 +1104,123 @@ end
 -- modèles quelque part pour afficher sa boutique et pour équiper les couteaux possédés :
 -- s'ils sont répliqués, on les lit. Aucune pièce n'est créée, aucun nom n'est supposé, la
 -- correspondance se fait sur le nom exact du catalogue après normalisation.
-function changer.search(name)
-    local wanted=changer.normalise(name)
-    local budget=40000
-    local function sweep(root,label)
-        if not root then return nil end
-        local ok,result=pcall(function()
-            for _,obj in ipairs(root:GetDescendants()) do
-                budget=budget-1
-                if budget<=0 then return nil end
-                if changer.normalise(obj.Name)==wanted
-                    and (obj:IsA("Model") or obj:IsA("Tool") or obj:IsA("Folder") or obj:IsA("BasePart")) then
-                    local look=changer.readLook(obj)
-                    if look then return {look=look,source=label.."/"..obj.Name} end
-                end
-            end
-            return nil
-        end)
-        if ok then return result end
-        return nil
-    end
-    local found=sweep(game:GetService("ReplicatedStorage"),"ReplicatedStorage")
-        or sweep(game:GetService("ReplicatedFirst"),"ReplicatedFirst")
-        or sweep(game:GetService("Lighting"),"Lighting")
-    if found then return found end
-    -- Un joueur qui tient ce couteau dans la partie en est une source valable.
+-- Racines fouillées, dans l'ordre. Une fonction et non une table : la liste se construit à
+-- l'appel, les joueurs présents changent d'une partie à l'autre.
+function changer.roots()
+    local list={
+        {game:GetService("ReplicatedStorage"),"ReplicatedStorage"},
+        {game:GetService("ReplicatedFirst"),"ReplicatedFirst"},
+        {game:GetService("Lighting"),"Lighting"},
+    }
     for _,p in ipairs(Players:GetPlayers()) do
-        found=sweep(p.Character,"player "..p.Name)
-            or sweep(p:FindFirstChildOfClass("Backpack"),"backpack "..p.Name)
-        if found then return found end
+        table.insert(list,{p.Character,"player "..p.Name})
+        table.insert(list,{p:FindFirstChildOfClass("Backpack"),"backpack "..p.Name})
     end
-    return sweep(workspace,"workspace")
+    table.insert(list,{workspace,"workspace"})
+    return list
 end
-function changer.equip(name,quiet)
+function changer.holdsParts(obj)
+    return obj:IsA("Model") or obj:IsA("Tool") or obj:IsA("Folder") or obj:IsA("BasePart")
+end
+-- Trois passes, de la plus sûre à la plus approximative, et le résultat dit toujours
+-- laquelle a répondu. Jamais de promotion silencieuse : un modèle de base n'est pas le skin,
+-- et la fiche l'écrit noir sur blanc plutôt que de te laisser croire que c'est le bon.
+--   exact   : le nom du catalogue, normalisé
+--   partial : un nom qui contient celui du catalogue, ou l'inverse
+--   base    : le modèle de base de la ligne (Karambit, M9 Bayonet, ...), la forme sans le skin
+function changer.search(name,base)
+    local wanted=changer.normalise(name)
+    local wantedBase=changer.normalise(base or "")
+    local budget=40000
+    local exact,partial,generic=nil,nil,nil
+    -- Noms rencontrés qui ressemblent de loin : sert au message d'échec.
+    local nearby,seen={},{}
+    for _,pair in ipairs(changer.roots()) do
+        local root,label=pair[1],pair[2]
+        if root and budget>0 and not exact then
+            pcall(function()
+                for _,obj in ipairs(root:GetDescendants()) do
+                    budget=budget-1
+                    if budget<=0 or exact then break end
+                    if changer.holdsParts(obj) then
+                        local key=changer.normalise(obj.Name)
+                        if key==wanted then
+                            local look=changer.readLook(obj)
+                            if look then
+                                exact={look=look,source=label.."/"..obj.Name,kind="exact"}
+                                break
+                            end
+                        elseif not partial and #key>=5 and #wanted>=5
+                            and (key:find(wanted,1,true) or wanted:find(key,1,true)) then
+                            local look=changer.readLook(obj)
+                            if look then partial={look=look,source=label.."/"..obj.Name,kind="partial"} end
+                        elseif not generic and wantedBase~="" and key==wantedBase then
+                            local look=changer.readLook(obj)
+                            if look then generic={look=look,source=label.."/"..obj.Name,kind="base"} end
+                        elseif #nearby<12 and wantedBase~="" and #key>=4
+                            and (key:find(wantedBase,1,true) or wantedBase:find(key,1,true)) then
+                            if not seen[obj.Name] then
+                                seen[obj.Name]=true
+                                table.insert(nearby,label.."/"..obj.Name)
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+    changer.nearby=nearby
+    return exact or partial or generic
+end
+-- Relevé imprimé quand rien n'a été trouvé : ce que le client a réellement sous la main.
+-- Sans ça on en serait à deviner où le jeu range ses couteaux, et deviner est interdit ici.
+function changer.dump()
+    warn("[SD] aucun modele trouve. Inventaire de ce que le client expose :")
+    for _,pair in ipairs({{game:GetService("ReplicatedStorage"),"ReplicatedStorage"},
+        {game:GetService("ReplicatedFirst"),"ReplicatedFirst"},
+        {game:GetService("Lighting"),"Lighting"}}) do
+        local root,label=pair[1],pair[2]
+        if root then
+            local children=root:GetChildren()
+            warn(string.format("[SD] %s : %d enfants",label,#children))
+            for i,obj in ipairs(children) do
+                if i>25 then warn("[SD]   ...") break end
+                warn(string.format("[SD]   %-34s %s",obj.Name,obj.ClassName))
+            end
+        end
+    end
+    local list=changer.nearby or {}
+    if #list>0 then
+        warn("[SD] noms approchants rencontres :")
+        for _,entry in ipairs(list) do warn("[SD]   "..entry) end
+    else
+        warn("[SD] aucun nom approchant. Les modeles ne sont pas repliques au client.")
+    end
+end
+function changer.equip(name,quiet,base)
     local look=changer.looks[name]
     if not look then
         -- Jamais capturé : on va le chercher dans le jeu avant d'abandonner.
-        local found=changer.search(name)
+        local found=changer.search(name,base)
         if found then
             look=found.look
-            changer.looks[name]=look
             changer.source=found.source
-            changer.save()
+            changer.kind=found.kind
+            -- Un modèle de base n'est pas le skin : il dépanne pour la forme, il ne se range
+            -- pas sous ce nom, sinon la carte se marquerait capturée avec la mauvaise lame.
+            if found.kind~="base" then
+                changer.looks[name]=look
+                changer.save()
+            end
         end
     end
     if not look then
         if not quiet then
-            changer.lastReport="not captured, and no model by that name in ReplicatedStorage, Lighting, the players or workspace"
+            local list=changer.nearby or {}
+            changer.lastReport=(#list>0)
+                and ("not found. Nearest names printed in the console: "..list[1])
+                or "not found anywhere the client can read. Inventory printed in the console."
+            changer.dump()
         end
         return false
     end
@@ -1194,11 +1264,17 @@ function changer.equip(name,quiet)
     changer.lastLook=look
     changer.watch()
     if not quiet then
+        local tag=""
+        if changer.source then
+            tag="  ·  from "..changer.source
+            if changer.kind=="base" then tag=tag.."  (base model, not the skin)"
+            elseif changer.kind=="partial" then tag=tag.."  (name match, check it)" end
+        end
         changer.lastReport=string.format("%d in hand, %d on the body%s%s",done,loose,
-            refused>0 and (", "..refused.." refused") or "",
-            changer.source and ("  ·  from "..changer.source) or "")
+            refused>0 and (", "..refused.." refused") or "",tag)
     end
     changer.source=nil
+    changer.kind=nil
     return true
 end
 function changer.restore()
@@ -1693,7 +1769,7 @@ paint=function()
                 end)
             end
             act(10,76,"Capture",function() changer.capture(entry[2]) end)
-            act(92,76,"Equip",function() changer.equip(entry[2]) end)
+            act(92,76,"Equip",function() changer.equip(entry[2],false,entry[3]) end)
             act(174,76,"Reset",function() changer.restore() end)
         end
         local function gallery(x,title,items,height)
