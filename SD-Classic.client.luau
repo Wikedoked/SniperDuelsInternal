@@ -498,7 +498,9 @@ local function previewSlot(parent,angle)
     return slot
 end
 -- Centre et rayon du repère de zone, alignés sur les hauteurs que vise aimPart.
-local zoneMark={Head={103,15},Torso={185,24},Legs={290,22}}
+-- Le repère Head vise le visage, pas le sommet de la coiffure : les accessoires de cheveux
+-- dépassent largement au-dessus de la partie Head réelle.
+local zoneMark={Head={118,14},Torso={185,24},Legs={290,22}}
 local function drawAimPreview(parent,e,fg,accent)
     local cx=117
     -- Angle figé : cet aperçu montre toujours le personnage de face, quoi que fasse l'ESP.
