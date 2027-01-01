@@ -1617,7 +1617,8 @@
 -- Avec le script seul : renseigner les deux constantes ci-dessous si souhaité.
 local IMAGE_PERSONNAGE = "" -- Exemple de format : "rbxassetid://123456789"
 local NOM_PERSONNAGE = ""
-local TOUCHE_MENU = Enum.KeyCode.Insert
+local TOUCHE_MENU = Enum.KeyCode.Home
+local TOUCHE_SECONDAIRE = Enum.KeyCode.Insert
 local ECHELLE_MAX = 1 -- Grille de 1200 × 960 pixels. Réduction proportionnelle sur les petits écrans.
 local IMAGE_LOGO = "" -- Facultatif. Vide = monogramme SD intégré.
 
@@ -1884,6 +1885,7 @@ local host=script and script.Parent
 local embedded=host and host:IsA("ScreenGui") and host.Name=="SD_Classic"
 local old=pg:FindFirstChild("SD_Classic")
 local screen=embedded and host or new("ScreenGui",nil,{Name="SD_Classic"})
+screen.Enabled=true
 screen.ResetOnSpawn=false
 screen.DisplayOrder=12
 screen.IgnoreGuiInset=false
@@ -1893,21 +1895,25 @@ local studio=screen:FindFirstChild("ApercuStudio")
 local canvas=frame(nil,"Canvas",0,0,1,1,white,1)
 canvas.Size=empty
 local main=frame(canvas,"Menu",0,0,600,480,black)
+main.Visible=false
 main.Active=true
 main.AnchorPoint=V(.5,.5)
 main.ClipsDescendants=true
 local fit=new("UIScale",main,{Scale=1})
-local show=hit(canvas,"Reouvrir",12,12,54,34,11)
+local show=hit(canvas,"Reouvrir",0,0,0,0,11)
 show.Position=UDim2.fromOffset(12,12)
-show.Size=UDim2.fromOffset(54,34)
+show.Size=UDim2.fromOffset(112,38)
 show.BackgroundColor3=black
 show.BackgroundTransparency=.04
-show.Text="SD"
-show.TextColor3=violet
+show.Text="SD  ·  HOME"
+show.TextColor3=white
 show.Font=Enum.Font.BuilderSansBold
-show.TextSize=17
-show.Visible=false
-corner(show,7)
+show.TextSize=15
+show.Visible=true
+corner(show,5)
+new("UIStroke",show,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=violet,Transparency=.3,Thickness=1})
+show.MouseEnter:Connect(function() show.TextColor3=violet end)
+show.MouseLeave:Connect(function() show.TextColor3=white end)
 local offset=V(0,0)
 local function adjust()
     local size=canvas.AbsoluteSize
@@ -1928,10 +1934,13 @@ local function dismiss()
 end
 local function toggleWindow()
     dismiss()
+    local wasListening=listen~=nil
     listen=nil drag=nil
-    main.Visible=not main.Visible
+    main.Visible=not (screen.Enabled and main.Visible)
+    screen.Enabled=true
     show.Visible=not main.Visible
-    if main.Visible then paint() end
+    if wasListening then paint() end
+    if main.Visible then adjust() end
 end
 show.Activated:Connect(toggleWindow)
 local function startPointer(obj,fn)
@@ -1959,15 +1968,16 @@ connect(UIS.InputEnded,function(input)
     if drag and (input==drag.input or (not drag.touch and input.UserInputType==Enum.UserInputType.MouseButton1)) then drag=nil end
 end)
 connect(UIS.InputBegan,function(input,processed)
-    if input.UserInputType~=Enum.UserInputType.Keyboard or UIS:GetFocusedTextBox() then return end
+    if processed or input.UserInputType~=Enum.UserInputType.Keyboard or UIS:GetFocusedTextBox() then return end
     local code=input.KeyCode
-    if listen then
+    if code==TOUCHE_MENU or code==TOUCHE_SECONDAIRE then
+        toggleWindow()
+    elseif listen then
         if code~=Enum.KeyCode.Escape and code~=Enum.KeyCode.Unknown then
             listen.data[listen.key]=(code==Enum.KeyCode.Backspace or code==Enum.KeyCode.Delete) and "None" or code.Name
         end
         listen=nil paint()
-    elseif currentPopup and code==Enum.KeyCode.Escape then dismiss()
-    elseif not processed and code==TOUCHE_MENU then toggleWindow() end
+    elseif currentPopup and code==Enum.KeyCode.Escape then dismiss() end
 end)
 
 -- Paysage isolé dans le panneau World. Les modifications restent dans cette image.
