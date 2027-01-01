@@ -643,16 +643,9 @@ end
 -- En première personne la caméra est collée à la tête. Le module ne reconstruit alors pas
 -- sa base à partir du CFrame courant, et lui rendre une matrice propre ne sert à rien :
 -- ça revient juste à effacer la déformation une frame sur deux.
-local function firstPersonView()
-    local cam=workspace.CurrentCamera
-    local char=Players.LocalPlayer.Character
-    local head=char and char:FindFirstChild("Head")
-    if not cam or not head then return false end
-    return (cam.CFrame.Position-head.Position).Magnitude<1.5
-end
 local function cleanCamera()
     local cam=workspace.CurrentCamera
-    if not cam or firstPersonView() then return end
+    if not cam then return end
     local cf=cam.CFrame
     local look,up=cf.LookVector,cf.UpVector
     if look.Magnitude<1e-4 or up.Magnitude<1e-4 then return end
@@ -1836,11 +1829,12 @@ end
 RunService:BindToRenderStep("SDClean",Enum.RenderPriority.First.Value,cleanCamera)
 -- Après le script de caméra du jeu, sinon le champ de vision est réécrit chaque frame.
 RunService:BindToRenderStep("SDMisc",Enum.RenderPriority.Camera.Value+2,applyMisc)
--- Aussi tard que possible : en courant ou en sautant, le jeu réécrivait le CFrame après
--- nous et la déformation retombait au neutre une frame sur deux.
-RunService:BindToRenderStep("SDStretch",Enum.RenderPriority.Last.Value-1,stepStretch)
 -- L'ESP projette juste après, donc avec la même matrice que celle qui sera rendue.
 RunService:BindToRenderStep("SDEsp",Enum.RenderPriority.Last.Value,stepEsp)
+-- La déformation passe en dernier, après tout script du jeu : si le jeu réécrit le CFrame
+-- pendant qu'on tourne la tête, il le fait sur une matrice propre et la déformation est
+-- reposée ensuite. Last.Value + 5 pour passer après les liaisons faites à Last.Value.
+RunService:BindToRenderStep("SDStretch",Enum.RenderPriority.Last.Value+5,stepStretch)
 applyMiscOnce()
 screen.Destroying:Connect(function()
     RunService:UnbindFromRenderStep("SDEsp")
