@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.21"}
+    models={},clones={},hidden={},version="2027-01-02.22"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1247,10 +1247,18 @@ function changer.swapOne(model,host)
     for _,obj in ipairs(host:GetDescendants()) do
         if obj.Name:sub(1,3)=="SD_" then pcall(function() obj:Destroy() end) end
     end
-    -- Masquage des pièces d'origine, avec leur transparence retenue pour le Reset.
+    -- Masquage des pièces d'origine, avec leur transparence retenue pour le Reset. Une
+    -- pièce déjà retenue n'est jamais réenregistrée : sinon chaque regreffe empilait une
+    -- entrée, et Reset rendait la transparence 1 posée par la passe précédente.
     for _,obj in ipairs(host:GetDescendants()) do
-        if changer.visible(obj) then
-            table.insert(changer.hidden,{part=obj,transparency=obj.Transparency})
+        if changer.visible(obj) and obj.Name:sub(1,3)~="SD_" then
+            local known=false
+            for _,saved in ipairs(changer.hidden) do
+                if saved.part==obj then known=true break end
+            end
+            if not known then
+                table.insert(changer.hidden,{part=obj,transparency=obj.Transparency})
+            end
             pcall(function() obj.Transparency=1 end)
         end
     end
@@ -1292,6 +1300,32 @@ function changer.swapOne(model,host)
         end
     end
     return made,(made>0) and (host.Name.."/"..how) or nil
+end
+-- Une greffe est-elle déjà posée sur ce porteur ? Le préfixe SD_ n'appartient qu'à nous.
+function changer.grafted(host)
+    for _,obj in ipairs(host:GetDescendants()) do
+        if obj.Name:sub(1,3)=="SD_" then return true end
+    end
+    return false
+end
+-- Retrait des seules greffes, sans rendre leur transparence aux pièces d'origine. C'est la
+-- différence avec unswap, et c'est toute la cause du clignotement : chaque regreffe
+-- démasquait la lame d'origine puis la remasquait, donc elle apparaissait une frame sur deux.
+function changer.clearGrafts()
+    local gone=0
+    for _,clone in ipairs(changer.clones) do
+        if clone and clone.Parent then pcall(function() clone:Destroy() end) gone=gone+1 end
+    end
+    changer.clones={}
+    for _,host in ipairs(changer.knifeHosts()) do
+        for _,obj in ipairs(host:GetDescendants()) do
+            if obj.Name:sub(1,3)=="SD_" then
+                pcall(function() obj:Destroy() end)
+                gone=gone+1
+            end
+        end
+    end
+    return gone
 end
 function changer.unswap()
     local gone=0
@@ -1395,6 +1429,9 @@ function changer.watch()
         table.insert(changer.conns,char.DescendantAdded:Connect(function(obj)
             if not changer.equipped or changer.pending then return end
             if not obj:IsA("BasePart") or changer.body[obj.Name] then return end
+            -- Nos propres greffes ne doivent pas relancer une regreffe : sans ce test,
+            -- chaque pièce posée rappelait la boucle et la lame clignotait en continu.
+            if obj.Name:sub(1,3)=="SD_" then return end
             changer.pending=true
             -- Plusieurs tentatives espacées : en entrainement comme en partie, le jeu
             -- reconstruit la lame en plusieurs étapes, et une seule passe à 150 ms tombait
@@ -1723,10 +1760,25 @@ function changer.equip(name,quiet,base)
     -- seule à l'exécution. Sans le modèle vivant, il ne reste que la peinture.
     local grafted,why=0,nil
     if model then
+        -- Rien à refaire si la greffe est déjà posée partout : la boucle de rattrapage
+        -- passe cinq fois après un respawn, et détruire puis recréer les pièces à chaque
+        -- passe faisait clignoter la lame. Un appel explicite depuis la fiche refait tout.
+        local already=quiet
+        if quiet then
+            local hosts=changer.knifeHosts()
+            if #hosts==0 then already=false end
+            for _,host in ipairs(hosts) do
+                if not changer.grafted(host) then already=false break end
+            end
+        end
+        if already then
+            changer.lastGrafted=#changer.clones
+            return true
+        end
         -- La peinture du skin est résolue une fois par équipement, avant la greffe, pour
         -- ne pas refouiller les dossiers de textures à chaque pièce clonée.
         changer.skin=changer.skinTexture(name)
-        changer.unswap()
+        changer.clearGrafts()
         grafted,why=changer.swap(model)
     end
     -- Retenu pour la boucle de rattrapage après respawn : elle s'arrête dès qu'une greffe
