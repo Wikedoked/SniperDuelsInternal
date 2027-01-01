@@ -956,7 +956,10 @@ function changer.readLook(tool)
         if obj:IsA("BasePart") then
             local entry={name=obj.Name,transparency=obj.Transparency,reflectance=obj.Reflectance,
                 material=obj.Material.Name,color={obj.Color.R,obj.Color.G,obj.Color.B}}
+            -- Le MeshId d'une MeshPart n'est pas réinscriptible, mais il se lit : c'est lui
+            -- qui sert à reconnaître les copies du même couteau ailleurs sur le personnage.
             if obj:IsA("MeshPart") then
+                entry.mesh=obj.MeshId
                 entry.texture=obj.TextureID
             else
                 local mesh=obj:FindFirstChildOfClass("SpecialMesh")
@@ -967,6 +970,45 @@ function changer.readLook(tool)
     end
     return (#parts>0) and parts or nil
 end
+function changer.partMesh(obj)
+    if obj:IsA("MeshPart") then return obj.MeshId end
+    local mesh=obj:FindFirstChildOfClass("SpecialMesh")
+    return mesh and mesh.MeshId or nil
+end
+-- Signature du couteau d'origine : l'ensemble de ses MeshId. Le couteau porté dans le dos
+-- est une copie du même modèle, donc il porte les mêmes MeshId. On le reconnaît par là,
+-- sans supposer un seul nom d'instance, et sans risquer de repeindre un chapeau.
+function changer.meshSignature(look)
+    local set={}
+    for _,entry in ipairs(look or {}) do
+        if entry.mesh and entry.mesh~="" then set[entry.mesh]=true end
+    end
+    return set
+end
+function changer.paintPart(obj,entry)
+    return pcall(function()
+        obj.Color=Color3.new(entry.color[1],entry.color[2],entry.color[3])
+        obj.Transparency=entry.transparency or 0
+        obj.Reflectance=entry.reflectance or 0
+        local material=Enum.Material[entry.material]
+        if material then obj.Material=material end
+        if obj:IsA("MeshPart") then
+            if entry.texture then obj.TextureID=entry.texture end
+        else
+            local mesh=obj:FindFirstChildOfClass("SpecialMesh")
+            if entry.mesh and entry.mesh~="" then
+                if not mesh then
+                    mesh=Instance.new("SpecialMesh")
+                    mesh.Parent=obj
+                end
+                mesh.MeshId=entry.mesh
+                mesh.TextureId=entry.texture or ""
+            elseif mesh and entry.texture then
+                mesh.TextureId=entry.texture
+            end
+        end
+    end)
+end
 function changer.applyLook(tool,look)
     if not tool or not look then return 0,0 end
     local byName={}
@@ -976,33 +1018,32 @@ function changer.applyLook(tool,look)
         if obj:IsA("BasePart") then
             local entry=byName[obj.Name] or look[1]
             if entry then
-                local ok=pcall(function()
-                    obj.Color=Color3.new(entry.color[1],entry.color[2],entry.color[3])
-                    obj.Transparency=entry.transparency or 0
-                    obj.Reflectance=entry.reflectance or 0
-                    local material=Enum.Material[entry.material]
-                    if material then obj.Material=material end
-                    if obj:IsA("MeshPart") then
-                        if entry.texture then obj.TextureID=entry.texture end
-                    else
-                        local mesh=obj:FindFirstChildOfClass("SpecialMesh")
-                        if entry.mesh and entry.mesh~="" then
-                            if not mesh then
-                                mesh=Instance.new("SpecialMesh")
-                                mesh.Parent=obj
-                            end
-                            mesh.MeshId=entry.mesh
-                            mesh.TextureId=entry.texture or ""
-                        elseif mesh and entry.texture then
-                            mesh.TextureId=entry.texture
-                        end
-                    end
-                end)
-                if ok then done=done+1 else refused=refused+1 end
+                if changer.paintPart(obj,entry) then done=done+1 else refused=refused+1 end
             end
         end
     end
     return done,refused
+end
+-- Copies du couteau portées à même le personnage : dans Knife Duels la lame rangée est un
+-- modèle soudé au dos, distinct de l'outil tenu. Sans ce passage, la lame changeait en main
+-- et restait d'origine derrière toi. Le filtre est le MeshId : une pièce n'est touchée que
+-- si elle porte exactement un des maillages du couteau remplacé.
+function changer.applyLoose(signature,look)
+    local char=Players.LocalPlayer.Character
+    if not char or not next(signature) then return 0 end
+    local byName={}
+    for _,entry in ipairs(look) do byName[entry.name]=entry end
+    local done=0
+    for _,obj in ipairs(char:GetDescendants()) do
+        if obj:IsA("BasePart") and not obj:FindFirstAncestorOfClass("Tool") then
+            local mesh=changer.partMesh(obj)
+            if mesh and signature[mesh] then
+                local entry=byName[obj.Name] or look[1]
+                if entry and changer.paintPart(obj,entry) then done=done+1 end
+            end
+        end
+    end
+    return done
 end
 -- Réapplication : le serveur recrée l'outil au respawn et au rééquipement, et il le recrée
 -- d'origine. Sans ces deux liaisons l'apparence choisie tiendrait jusqu'au premier respawn.
@@ -1017,6 +1058,22 @@ function changer.watch()
                     if obj.Parent then changer.equip(changer.equipped,true) end
                 end)
             end
+        end))
+        -- Le couteau rangé est reconstruit sans passer par un Tool : on le rattrape à la
+        -- pièce près, et seulement quand son maillage est celui qu'on remplace.
+        table.insert(changer.conns,char.DescendantAdded:Connect(function(obj)
+            if not changer.equipped or not changer.lastLook then return end
+            if not obj:IsA("BasePart") then return end
+            task.defer(function()
+                if not obj.Parent or obj:FindFirstAncestorOfClass("Tool") then return end
+                local mesh=changer.partMesh(obj)
+                if not mesh or not (changer.signature or {})[mesh] then return end
+                local entry
+                for _,candidate in ipairs(changer.lastLook) do
+                    if candidate.name==obj.Name then entry=candidate break end
+                end
+                changer.paintPart(obj,entry or changer.lastLook[1])
+            end)
         end))
     end
     table.insert(changer.conns,me.CharacterAdded:Connect(function(char)
@@ -1098,29 +1155,78 @@ function changer.equip(name,quiet)
         return false
     end
     local tool=changer.heldTool()
-    if not tool then
-        if not quiet then changer.lastReport="no tool in hand or backpack" end
+    -- L'apparence d'origine et sa signature sont relevées avant d'écrire quoi que ce soit,
+    -- sinon la deuxième application lirait le couteau déjà remplacé et Reset serait perdu.
+    if changer.equipped~=name or not changer.originals then
+        if tool then
+            changer.originals=changer.readLook(tool)
+            changer.signature=changer.meshSignature(changer.originals)
+        end
+    end
+    local signature=changer.signature or {}
+    local tools={}
+    local me=Players.LocalPlayer
+    if me.Character then
+        for _,obj in ipairs(me.Character:GetChildren()) do
+            if obj:IsA("Tool") then table.insert(tools,obj) end
+        end
+    end
+    local pack=me:FindFirstChildOfClass("Backpack")
+    if pack then
+        for _,obj in ipairs(pack:GetChildren()) do
+            if obj:IsA("Tool") then table.insert(tools,obj) end
+        end
+    end
+    local done,refused=0,0
+    for _,item in ipairs(tools) do
+        local d,r=changer.applyLook(item,look)
+        done=done+d refused=refused+r
+    end
+    local loose=changer.applyLoose(signature,look)
+    if done==0 and loose==0 then
+        if not quiet then
+            changer.lastReport=tool and "nothing matched on your character"
+                or "no tool in hand or backpack, and nothing matched on your character"
+        end
         return false
     end
-    if changer.equipped~=name or not changer.originals then
-        changer.originals=changer.readLook(tool)
-    end
-    local done,refused=changer.applyLook(tool,look)
     changer.equipped=name
+    changer.lastLook=look
     changer.watch()
     if not quiet then
-        changer.lastReport=string.format("%d parts changed%s%s",done,
-            refused>0 and (", "..refused.." refused by the engine") or "",
+        changer.lastReport=string.format("%d in hand, %d on the body%s%s",done,loose,
+            refused>0 and (", "..refused.." refused") or "",
             changer.source and ("  ·  from "..changer.source) or "")
     end
     changer.source=nil
     return true
 end
 function changer.restore()
-    local tool=changer.heldTool()
-    if tool and changer.originals then changer.applyLook(tool,changer.originals) end
+    if changer.originals then
+        local me=Players.LocalPlayer
+        if me.Character then
+            for _,obj in ipairs(me.Character:GetChildren()) do
+                if obj:IsA("Tool") then changer.applyLook(obj,changer.originals) end
+            end
+        end
+        local pack=me:FindFirstChildOfClass("Backpack")
+        if pack then
+            for _,obj in ipairs(pack:GetChildren()) do
+                if obj:IsA("Tool") then changer.applyLook(obj,changer.originals) end
+            end
+        end
+        -- Une pièce portée garde son MeshId d'origine quand c'est une MeshPart, et porte
+        -- celui du remplaçant quand le maillage passait par un SpecialMesh. On cherche donc
+        -- sur l'union des deux signatures, sinon la moitié des copies reste changée.
+        local both={}
+        for mesh in pairs(changer.signature or {}) do both[mesh]=true end
+        for mesh in pairs(changer.meshSignature(changer.lastLook)) do both[mesh]=true end
+        changer.applyLoose(both,changer.originals)
+    end
     changer.equipped=nil
     changer.originals=nil
+    changer.lastLook=nil
+    changer.signature=nil
     for _,conn in ipairs(changer.conns) do conn:Disconnect() end
     changer.conns={}
     changer.lastReport="original look restored"
