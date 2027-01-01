@@ -592,7 +592,7 @@ local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview D
 local miscOptions={
     {"Field of View","fov","number",112,30,120,"%d"},
     {"FOV Mode","fovmode","list",141,{"Vertical","Diagonal","MaxAxis"}},
-    {"Screen Width","width","number",170,50,100,"%d%%"},
+    {"Stretch","width","number",170,50,100,"%d%%"},
     {"Camera Distance","zoom","number",199,0,128,"%d"},
     {"Force First Person","firstperson","toggle",228},
     {"Graphics Quality","quality","number",257,0,21,"%d"},
@@ -602,21 +602,22 @@ local miscOptions={
     {"Ambient Level","ambient","number",373,0,255,"%d"},
     {"Reset Settings","reset","button",402}
 }
--- Roblox dérive l'aspect du rendu de la fenêtre : aucun script client ne peut étirer
--- l'image. Le curseur rétrécit ou élargit la zone jouable en continu, sans déformer
--- les modèles. Les repères servent à nommer le rapport obtenu.
-local knownRatios={{4/3,"4:3"},{1.6,"16:10"},{16/9,"16:9"},{1.25,"5:4"},{2,"2:1"}}
+-- Roblox dérive l'aspect du rendu de la fenêtre et n'expose aucun étirement au client.
+-- La simulation employée par la communauté passe par le champ de vision : on rabat le
+-- champ horizontal à ce qu'un écran plus étroit montrerait. Les cibles grossissent comme
+-- en 4:3 étiré, mais les modèles ne sont pas déformés. Sans bandes noires.
+local knownRatios={{1.25,"5:4"},{4/3,"4:3"},{1.6,"16:10"},{16/9,"16:9"},{2,"2:1"}}
 local function ratioName(r)
     for _,entry in ipairs(knownRatios) do
         if math.abs(r-entry[1])<=.02 then return entry[2] end
     end
     return string.format("%.2f : 1",r)
 end
-local function aspectBar(name)
-    return new("Frame",canvas,{Name=name,BackgroundColor3=rgb(0,0,0),BorderSizePixel=0,
-        BackgroundTransparency=0,ZIndex=0,Visible=false,AnchorPoint=V(0,0)})
+-- Champ vertical donnant le champ horizontal d'un écran « squeeze » fois moins large.
+local function squeezedFov(fov,squeeze)
+    if squeeze>=1 then return fov end
+    return math.deg(2*math.atan(math.tan(math.rad(fov)/2)*squeeze))
 end
-local barLeft,barRight=aspectBar("BandeGauche"),aspectBar("BandeDroite")
 local Lighting=game:GetService("Lighting")
 -- Valeurs d'origine capturées au premier usage, pour pouvoir tout rendre au jeu.
 local lightBackup,zoomBackup
@@ -641,8 +642,6 @@ local function applyMisc()
     if not m.on then
         restoreLighting()
         restoreZoom()
-        barLeft.Visible=false
-        barRight.Visible=false
         return
     end
     if not lightBackup then
@@ -650,7 +649,10 @@ local function applyMisc()
             outdoor=Lighting.OutdoorAmbient,fogEnd=Lighting.FogEnd,shadows=Lighting.GlobalShadows}
     end
     local cam=workspace.CurrentCamera
-    if cam and m.fov>0 and math.abs(cam.FieldOfView-m.fov)>.05 then cam.FieldOfView=m.fov end
+    if cam and m.fov>0 then
+        local wanted=math.clamp(squeezedFov(m.fov,math.clamp(m.width,50,100)/100),1,120)
+        if math.abs(cam.FieldOfView-wanted)>.05 then cam.FieldOfView=wanted end
+    end
     -- Le mode décide sur quel axe le nombre s'applique : sur un écran large, MaxAxis
     -- élargit nettement l'image par rapport à Vertical, à valeur égale.
     if cam then
@@ -658,17 +660,6 @@ local function applyMisc()
             local mode=Enum.FieldOfViewMode[m.fovmode]
             if mode and cam.FieldOfViewMode~=mode then cam.FieldOfViewMode=mode end
         end)
-        local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
-        local bar=math.max(0,vw*(100-math.clamp(m.width,50,100))/200)
-        if bar<1 then
-            barLeft.Visible=false barRight.Visible=false
-        else
-            barLeft.Position=UDim2.fromOffset(0,0)
-            barLeft.Size=UDim2.fromOffset(round(bar),round(vh))
-            barRight.Position=UDim2.fromOffset(round(vw-bar),0)
-            barRight.Size=UDim2.fromOffset(round(bar)+1,round(vh))
-            barLeft.Visible=true barRight.Visible=true
-        end
     end
     local me=Players.LocalPlayer
     if m.firstperson or m.zoom>0 then
@@ -1178,8 +1169,8 @@ paint=function()
             values[name]=label(b,"Valeur","",100,y,120,18,12,muted,false,right)
         end
         readout(48,"Window")
-        readout(76,"Playable area")
-        readout(104,"Aspect")
+        readout(76,"Simulated as")
+        readout(104,"Effective FOV")
         readout(132,"Field of view")
         readout(160,"Camera distance")
         readout(188,"Graphics quality")
@@ -1188,17 +1179,19 @@ paint=function()
         readout(272,"Fog")
         refreshReadouts=function()
             local cam=workspace.CurrentCamera
-            local window,playable,shape="unknown","unknown","window"
+            local window,shape,effective="unknown","window","game default"
             if cam then
                 local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
                 window=round(vw).." x "..round(vh)
-                local kept=m.on and vw*math.clamp(m.width,50,100)/100 or vw
-                playable=round(kept).." x "..round(vh)
-                if vh>0 then shape=ratioName(kept/vh) end
+                local squeeze=m.on and math.clamp(m.width,50,100)/100 or 1
+                if vh>0 then shape=ratioName(vw/vh*squeeze) end
+                if m.on then
+                    effective=string.format("%.0f deg",math.clamp(squeezedFov(m.fov,squeeze),1,120))
+                end
             end
             values["Window"].Text=window
-            values["Playable area"].Text=playable
-            values["Aspect"].Text=shape
+            values["Simulated as"].Text=shape
+            values["Effective FOV"].Text=effective
             values["Field of view"].Text=m.on and (m.fov.." deg  ·  "..m.fovmode) or "game default"
             values["Camera distance"].Text=(m.on and m.firstperson) and "first person"
                 or ((m.on and m.zoom>0) and (m.zoom.." studs") or "game default")
@@ -1208,7 +1201,7 @@ paint=function()
             values["Fog"].Text=(m.on and m.nofog) and "removed" or "game default"
         end
         refreshReadouts()
-        local note=label(b,"Valeur","Roblox renders at the window aspect and gives a client script no way to stretch it. Screen Width crops the play area, drag it left to narrow and right to widen. Field of View and FOV Mode change how much of the world fits in that area. For a truly stretched 4:3, resize the Roblox window itself.",14,304,206,110,11,muted,false)
+        local note=label(b,"Valeur","Roblox renders at the window aspect and exposes no way to stretch the image. Stretch narrows the horizontal view to what a narrower screen would show, so targets grow the way they do in stretched 4:3, without black bars. Nothing is distorted: only the Roblox window itself can truly stretch the picture.",14,304,206,110,11,muted,false)
         note.TextWrapped=true
     end
     nextBody.Parent=main
