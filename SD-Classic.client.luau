@@ -832,10 +832,20 @@ local COUTEAUX={
     {8,"Pure Dark M9 Bayonet","M9 Bayonet"},{8,"Pure Dark Butterfly","Butterfly"},{8,"Pure Dark Karambit","Karambit"},
     {8,"Pure Dark Kukri","Kukri"},{8,"Pure Dark Skeleton","Skeleton"},
     {8,"Pure Light M9 Bayonet","M9 Bayonet"},{8,"Pure Light Butterfly","Butterfly"},{8,"Pure Light Karambit","Karambit"},
-    {8,"Pure Light Kukri","Kukri"},{8,"Pure Light Skeleton","Skeleton"}
+    {8,"Pure Light Kukri","Kukri"},{8,"Pure Light Skeleton","Skeleton"},
+    -- Couteaux de la case de Noël : noms et photos relevés dans le jeu le 1er janvier 2027.
+    -- Les raretés sont déduites des chances de la case (68, 26, 5, 0,6 et 0,01 %), dans cet ordre.
+    {2,"Christmas Tree Skeleton","Christmas Case"},{3,"Candy Cane","Christmas Case"},
+    {4,"Cranberry Fade","Christmas Case"},{5,"Lantern","Christmas Case"},{8,"Black Candy Cane","Christmas Case"}
 }
 -- Photos : "nom exact du couteau" = "rbxassetid://IDENTIFIANT". Sans photo, la carte montre la rareté.
-local IMAGES_COUTEAUX={}
+local IMAGES_COUTEAUX={
+    ["Christmas Tree Skeleton"]="rbxassetid://102305440881873",
+    ["Candy Cane"]="rbxassetid://115334664194129",
+    ["Cranberry Fade"]="rbxassetid://121060193442501",
+    ["Lantern"]="rbxassetid://134624925376090",
+    ["Black Candy Cane"]="rbxassetid://134853912302464"
+}
 -- Gants : même forme que COUTEAUX. Les quatre noms viennent d'annonces de joueurs ; leur rareté
 -- (Secret) est déduite de la case d'où ils sortent, et n'est pas confirmée par le jeu.
 local GANTS={
