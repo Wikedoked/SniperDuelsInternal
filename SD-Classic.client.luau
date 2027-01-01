@@ -288,7 +288,7 @@ local function initial()
             horizon=rgb(255,145,189),fog=18,weather="Clear",mountains=true,trees=true,reflections=true},
         -- quality, fps et zoom à 0 veulent dire « ne touche à rien », pas « zéro ».
         misc={on=false,fov=70,fovmode="Vertical",width=100,zoom=0,firstperson=false,
-            quality=0,fps=0,fullbright=false,nofog=false,ambient=128}
+            quality=0,fps=0,fullbright=false,nofog=false,ambient=128,stretchmode="Balanced"}
     }
 end
 local cats={"COMBAT","ESP","CHANGER","CONFIG","MISC"}
@@ -608,7 +608,8 @@ local miscOptions={
     {"Fullbright","fullbright","toggle",315},
     {"Remove Fog","nofog","toggle",344},
     {"Ambient Level","ambient","number",373,0,255,"%d"},
-    {"Reset Settings","reset","button",402}
+    {"Stretch Mode","stretchmode","list",402,{"Balanced","Wide"}},
+    {"Reset Settings","reset","button",431}
 }
 -- Roblox dérive l'aspect du rendu de la fenêtre et n'expose aucun étirement au client.
 -- La simulation employée par la communauté passe par le champ de vision : on rabat le
@@ -627,13 +628,25 @@ end
 -- l'axe droit : au-delà d'environ 1,2 sur un seul axe, le moteur renormalise la matrice
 -- et l'effet disparaît d'un coup. Réparti, la même déformation reste sous ce seuil.
 -- Les vecteurs sont repris en .Unit à chaque frame, sinon le facteur se cumulerait.
-local function stretchCamera(cam,factor)
-    local spread=math.sqrt(factor)
+local function stretchCamera(cam,factor,wide)
+    -- Base orthonormale reconstruite à partir du regard : le script de caméra du jeu peut
+    -- laisser des axes obliques, et les reprendre tels quels faussait la déformation.
     local cf=cam.CFrame
-    local r=cf.RightVector.Unit*spread
-    local u=cf.UpVector.Unit/spread
-    local f=(-cf.LookVector).Unit
+    local look=cf.LookVector
+    if look.Magnitude<1e-5 then return end
+    look=look.Unit
+    local up=cf.UpVector-look*cf.UpVector:Dot(look)
+    if up.Magnitude<1e-5 then return end
+    up=up.Unit
+    local right=look:Cross(up)
+    local back=-look
     local p=cf.Position
+    -- Répartition : Balanced partage l'écart également (limite pratique 144 %). Wide garde
+    -- l'axe droit à 1,2 au maximum et met le reste sur l'axe vertical, pour aller plus haut.
+    local sx
+    if wide then sx=math.min(math.sqrt(math.max(factor,1)),1.2) else sx=math.sqrt(factor) end
+    local sy=factor/sx
+    local r,u,f=right*sx,up/sy,back
     cam.CFrame=CFrame.new(p.X,p.Y,p.Z,r.X,u.X,f.X,r.Y,u.Y,f.Y,r.Z,u.Z,f.Z)
 end
 -- Le module de caméra du jeu relit cam.CFrame pour calculer la frame suivante. S'il trouve
@@ -662,7 +675,7 @@ local function stepStretch()
     local factor=stretchFactor()
     if math.abs(factor-1)<.005 then return end
     local cam=workspace.CurrentCamera
-    if cam then pcall(stretchCamera,cam,factor) end
+    if cam then pcall(stretchCamera,cam,factor,pages[1].misc.stretchmode=="Wide") end
 end
 local Lighting=game:GetService("Lighting")
 -- Valeurs d'origine capturées au premier usage, pour pouvoir tout rendre au jeu.
