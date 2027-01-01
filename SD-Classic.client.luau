@@ -315,7 +315,13 @@ local function aimKey(d) return d.activation=="Hold Key" end
 -- Silent aim. remote et argindex sont les deux seules valeurs propres à ton build :
 -- vides, le module travaille en automatique sur le premier Vector3 ou CFrame trouvé.
 local function defaultSilent()
-    return {on=false,part="Head",fov=200,los=false,ignoreTeam=true,
+    -- fov : rayon en pixels du cône de redirection. Plus il est large, plus le vecteur
+    -- envoyé au serveur s'écarte de ce que ta caméra regarde, et ReplicatedStorage contient
+    -- un CheatCompensationService qui recalcule les coups. 80 px garde l'écart petit ;
+    -- 200 px, l'ancienne valeur, envoyait des trajectoires que rien ne justifie à l'écran.
+    -- los à vrai par défaut pour la même raison : un coup à travers un mur est le cas le
+    -- plus simple à recalculer côté serveur.
+    return {on=false,part="Head",fov=80,los=true,ignoreTeam=true,
         hookmouse=false,hookray=true,hookremote=true,remote="",argindex=0}
 end
 local silent=defaultSilent()
@@ -813,7 +819,7 @@ local aimOptions={
 -- Silent aim. Trois points d'accroche, à cocher selon ce que le jeu utilise réellement.
 local silentOptions={
     {"Target Part","part","list",141,{"Head","Torso","Legs"}},
-    {"FOV Radius","fov","number",170,20,600,"%d px"},
+    {"FOV Radius","fov","number",170,20,300,"%d px"},
     {"Check Line of Sight","los","toggle",199},
     {"Skip Teammates","ignoreTeam","toggle",228},
     {"Hook Mouse Hit","hookmouse","toggle",257},
@@ -887,7 +893,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.29"}
+    models={},clones={},hidden={},version="2027-01-02.30"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2276,7 +2282,7 @@ paint=function()
             line2(y+84,"Remotes",silent.hookremote and "on" or "off")
             line2(y+112,"Remote name",silent.remote=="" and "any" or silent.remote)
             line2(y+140,"Argument",silent.argindex==0 and "first vector" or ("#"..silent.argindex))
-            local note=label(stage,"Valeur","Press Log Remotes, throw one knife, then read the console. The line that appears on the throw names the remote and the type of each argument. Put that name in Remote Name and the position of the Vector3 or CFrame in Argument Index.",14,y+174,206,110,11,muted,false)
+            local note=label(stage,"Valeur","Press Log Remotes, throw one knife, then read the console. The line that appears on the throw names the remote and the type of each argument. Put that name in Remote Name and the position of the Vector3 or CFrame in Argument Index. This game ships a CheatCompensationService: a rewritten hit is recomputed server side, and a wide FOV Radius sends shots your camera cannot justify.",14,y+174,206,110,11,muted,false)
             note.TextWrapped=true
         end
         local function refresh()
