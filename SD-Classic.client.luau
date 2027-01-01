@@ -836,8 +836,12 @@ local COUTEAUX={
 }
 -- Photos : "nom exact du couteau" = "rbxassetid://IDENTIFIANT". Sans photo, la carte montre la rareté.
 local IMAGES_COUTEAUX={}
--- Gants : même forme que COUTEAUX. La liste est vide : aucune source fiable trouvée.
-local GANTS={}
+-- Gants : même forme que COUTEAUX. Les quatre noms viennent d'annonces de joueurs ; leur rareté
+-- (Secret) est déduite de la case d'où ils sortent, et n'est pas confirmée par le jeu.
+local GANTS={
+    {8,"Afterglow Gloves","Gloves"},{8,"Midnight Gloves","Gloves"},
+    {8,"Ugly Sweater Gloves","Gloves"},{8,"Lumberjack Gloves","Gloves"}
+}
 local IMAGES_GANTS={}
 local settings={
     {"Menu Key","key","list",112,{"Home","Insert","RightShift","RightControl","F8","F9"}},
@@ -1266,6 +1270,19 @@ paint=function()
                 local nom=label(card,"Nom",entry[2],2,35,46,22,8,fg,false,center,5)
                 nom.TextWrapped=true
                 label(card,"Rarete",rarete[1],2,58,46,7,7,rarete[2],true,center,5)
+                -- Un clic ouvre une fiche agrandie du couteau ou du gant.
+                local open=hit(card,"Ouvrir",0,0,50,66,9)
+                open.Activated:Connect(function()
+                    local fiche=popup(180,150,240,180)
+                    if photo then
+                        new("ImageLabel",fiche,{Name="Photo",Image=photo,ScaleType=Enum.ScaleType.Fit,
+                            Position=off(10,10),Size=off(220,118),BackgroundTransparency=1,ZIndex=4})
+                    else
+                        corner(frame(fiche,"Emplacement",10,10,220,118,rarete[2],.86,3),6)
+                    end
+                    label(fiche,"Nom",entry[2],10,134,220,20,13,white,true,center)
+                    label(fiche,"Detail",entry[3].."  ·  "..rarete[1],10,158,220,14,11,rarete[2],false,center)
+                end)
             end
             return box
         end
