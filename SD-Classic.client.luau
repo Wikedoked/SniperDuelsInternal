@@ -310,6 +310,14 @@ local function defaultAim()
 end
 local aim=defaultAim()
 local function aimKey(d) return d.activation=="Hold Key" end
+-- Silent aim. remote et argindex sont les deux seules valeurs propres à ton build :
+-- vides, le module travaille en automatique sur le premier Vector3 ou CFrame trouvé.
+local function defaultSilent()
+    return {on=false,part="Head",fov=200,los=false,ignoreTeam=true,
+        hookmouse=true,hookray=true,hookremote=true,remote="",argindex=0}
+end
+local silent=defaultSilent()
+local function silentNeedsIndex(d) return d.hookremote end
 -- Dans un executeur, `script` est une table et non une Instance : on ne l'utilise que s'il est reel.
 local container=typeof(script)=="Instance" and script or nil
 local template=container and container:FindFirstChild("Personnage")
@@ -761,17 +769,31 @@ local combat={
 local controls={"Left click  ·  Quick attack","Right click  ·  Heavy attack","C or Left Ctrl  ·  Crouch",
     "Left Shift  ·  Sprint, slide","F  ·  Inspect the knife","Left Ctrl + H  ·  Hide the HUD"}
 local aimOptions={
-    {"Target Part","part","list",112,{"Head","Torso","Legs"}},
-    {"FOV Radius","fov","number",141,10,300,"%d px"},
-    {"Smoothing","smooth","number",170,0,100,"%d"},
-    {"Activation","activation","list",199,{"Right Click","Left Click","Always","Hold Key"}},
-    {"Aim Key","key","bind",228,nil,nil,nil,aimKey},
-    {"Check Line of Sight","los","toggle",257},
-    {"Skip Teammates","ignoreTeam","toggle",286},
-    {"Show FOV Circle","circle","toggle",315},
-    {"Prediction","lead","number",344,0,400,"%d ms"},
-    {"Knife Speed","speed","number",373,0,400,"%d studs/s"},
-    {"Reset Settings","reset","button",402}
+    {"Target Part","part","list",141,{"Head","Torso","Legs"}},
+    {"FOV Radius","fov","number",170,10,300,"%d px"},
+    {"Smoothing","smooth","number",199,0,100,"%d"},
+    {"Activation","activation","list",228,{"Right Click","Left Click","Always","Hold Key"}},
+    {"Aim Key","key","bind",257,nil,nil,nil,aimKey},
+    {"Check Line of Sight","los","toggle",286},
+    {"Skip Teammates","ignoreTeam","toggle",315},
+    {"Show FOV Circle","circle","toggle",344},
+    {"Prediction","lead","number",373,0,400,"%d ms"},
+    {"Knife Speed","speed","number",402,0,400,"%d studs/s"},
+    {"Reset Settings","reset","button",431}
+}
+-- Silent aim. Trois points d'accroche, à cocher selon ce que le jeu utilise réellement.
+local silentOptions={
+    {"Target Part","part","list",141,{"Head","Torso","Legs"}},
+    {"FOV Radius","fov","number",170,20,600,"%d px"},
+    {"Check Line of Sight","los","toggle",199},
+    {"Skip Teammates","ignoreTeam","toggle",228},
+    {"Hook Mouse Hit","hookmouse","toggle",257},
+    {"Hook Raycast","hookray","toggle",286},
+    {"Hook Remotes","hookremote","toggle",315},
+    {"Remote Name","remote","text",344,nil,nil,nil,silentNeedsIndex},
+    {"Argument Index","argindex","number",373,0,8,"%d",silentNeedsIndex},
+    {"Log Remotes","logremotes","button",402},
+    {"Reset Settings","reset","button",431}
 }
 local visuals={
     {"Dark Interface","dark","toggle",112},{"Primary Color","primary","color",141},
@@ -869,6 +891,9 @@ local currentRender=0
 -- paint() tourne après, donc les références sont déjà résolues au premier dessin.
 local presetSelected
 local presetRefresh,presetSave,presetApply,presetRename,presetDelete
+-- Sous-onglet de COMBAT : 1 aimbot, 2 silent aim. Le moteur est défini plus bas.
+local combatTab=1
+local installSilent,logRemotes
 local function askName(title,initial,accept)
     local w,h=300,120
     local box=popup(150,170,w,h)
@@ -1011,6 +1036,8 @@ paint=function()
                             for k in pairs(data) do data[k]=nil end
                             for k,v in pairs(fresh) do data[k]=v end
                             applyMisc() applyMiscOnce()
+                        elseif shared==silent then
+                            for k,v in pairs(defaultSilent()) do shared[k]=v end
                         elseif shared then
                             for k,v in pairs(defaultAim()) do shared[k]=v end
                         elseif key=="config" then
@@ -1022,6 +1049,10 @@ paint=function()
                             for k,v in pairs(fresh) do data[k]=v end
                         else state[key]=initial()[key] end
                         listen=nil paint()
+                    elseif field=="logremotes" then
+                        if logRemotes then logRemotes(15) end
+                        caption.Text="Logging 15s  ·  check console"
+                        task.delay(15,function() if caption.Parent then caption.Text=title end end)
                     else
                         clearCache()
                         caption.Text="Cache Cleared"
@@ -1056,6 +1087,15 @@ paint=function()
                             button.MouseLeave:Connect(function() button.BackgroundTransparency=1 end)
                             button.Activated:Connect(function() change(option) end)
                         end
+                    end) end
+                elseif kind=="text" then
+                    local shown=(value==nil or value=="") and "auto" or tostring(value)
+                    label(row,"Valeur",shown,109,0,90,25,11,valueCol,false,right)
+                    line(row,207,9,210,12.5,valueCol) line(row,210,12.5,207,16,valueCol)
+                    if not disabled then row.Activated:Connect(function()
+                        askName(title,tostring(value or ""),function(entered)
+                            change(entered=="auto" and "" or entered)
+                        end)
                     end) end
                 elseif kind=="bind" then
                     local waiting=listen and listen.data==data and listen.key==field
@@ -1098,15 +1138,59 @@ paint=function()
         end
     end
     if section==1 then
-        local a=panel(117,"AIMBOT","Auto-aim inside the FOV circle",1,aim)
-        local b=panel(360,"AIM PREVIEW","",6)
+        local silentMode=combatTab==2
+        local data=silentMode and silent or aim
+        local a=panel(117,silentMode and "SILENT AIM" or "AIMBOT",
+            silentMode and "Redirect the hit, no camera move" or "Auto-aim inside the FOV circle",1,data)
+        -- Sous-onglets, sur la bande libre entre l'en-tête et la première ligne.
+        for i,name in ipairs({"AIMBOT","SILENT"}) do
+            local picked=combatTab==i
+            local tabBtn=corner(hit(a,name,6+113*(i-1),42,109,24,7),radius+1)
+            tabBtn.BackgroundColor3=picked and color or edge
+            tabBtn.BackgroundTransparency=picked and .45 or .94
+            label(tabBtn,"Titre",name,0,0,109,24,11,picked and white or muted,picked,center)
+            if not picked then
+                tabBtn.Activated:Connect(function() combatTab=i listen=nil paint() end)
+            end
+        end
+        local b=panel(360,silentMode and "SILENT STATUS" or "AIM PREVIEW","",6)
         local stage=frame(b,"Aperçu",0,0,234,421,white,1,1)
+        local function drawSilentStatus()
+            local hooked=false
+            if silent.on then
+                local outcome=installSilent and installSilent() or "missing"
+                hooked=outcome=="ok" or outcome=="already"
+                if not hooked then
+                    label(stage,"Valeur",outcome=="missing"
+                        and "Your executor does not expose getrawmetatable, setreadonly, newcclosure and getnamecallmethod. Silent aim cannot be installed."
+                        or ("Hook failed: "..tostring(outcome)),14,44,206,80,11,rgb(255,122,122),false).TextWrapped=true
+                end
+            end
+            local function line2(y,name,value,tint)
+                label(stage,"Nom",name,14,y,120,18,12,fg,false)
+                label(stage,"Valeur",value,100,y,120,18,12,tint or muted,false,right)
+            end
+            local y=silent.on and 132 or 44
+            line2(y,"Hooks",silent.on and (hooked and "installed" or "not installed") or "off",
+                (silent.on and hooked) and rgb(57,250,146) or muted)
+            line2(y+28,"Mouse.Hit",silent.hookmouse and "on" or "off")
+            line2(y+56,"Raycast",silent.hookray and "on" or "off")
+            line2(y+84,"Remotes",silent.hookremote and "on" or "off")
+            line2(y+112,"Remote name",silent.remote=="" and "any" or silent.remote)
+            line2(y+140,"Argument",silent.argindex==0 and "first vector" or ("#"..silent.argindex))
+            local note=label(stage,"Valeur","Press Log Remotes, throw one knife, then read the console. The line that appears on the throw names the remote and the type of each argument. Put that name in Remote Name and the position of the Vector3 or CFrame in Argument Index.",14,y+174,206,110,11,muted,false)
+            note.TextWrapped=true
+        end
         local function refresh()
             syncFov()
             stage:ClearAllChildren()
-            drawAimPreview(stage,aim,fg,color)
+            if silentMode then drawSilentStatus() else drawAimPreview(stage,aim,fg,color) end
         end
-        rows(a,117,aimOptions,"aim",refresh,aim)
+        if silentMode then
+            rows(a,117,silentOptions,"silent",refresh,silent)
+        else
+            rows(a,117,aimOptions,"aim",refresh,aim)
+        end
         refresh()
     elseif section==2 then
         local a=panel(117,"ESP Settings","Configure player visuals",2,state.esp)
@@ -1380,6 +1464,151 @@ local function stepAim(dt)
     if target then moveToward(target,e,dt) else aimLook=nil end
 end
 RunService:BindToRenderStep("SDAim",Enum.RenderPriority.Camera.Value+1,stepAim)
+
+-- SILENT AIM ----------------------------------------------------------------------
+-- Trois architectures possibles, et on ne sait pas laquelle le jeu utilise tant qu'on
+-- n'a pas regardé : soit le client envoie une direction au serveur, soit il fait
+-- lui-même le raycast, soit le serveur simule tout. Les deux premières se détournent,
+-- la troisième est hors de portée d'un script client. Les trois accroches ci-dessous
+-- couvrent les deux premières ; Log Remotes sert à trancher laquelle.
+local function silentPick()
+    local cam=workspace.CurrentCamera
+    if not cam then return nil end
+    local me=Players.LocalPlayer
+    local origin=cam.CFrame.Position
+    local center=cam.ViewportSize/2
+    local best,bestDist
+    for _,p in ipairs(Players:GetPlayers()) do
+        local char=p.Character
+        local hum=char and char:FindFirstChildOfClass("Humanoid")
+        local alive=p~=me and char and char.Parent and hum and hum.Health>0
+        local part=alive and hostile(p,silent) and aimPart(char,silent)
+        if part then
+            local v,onScreen=cam:WorldToViewportPoint(part.Position)
+            local dist=(V(v.X,v.Y)-center).Magnitude
+            if onScreen and dist<=silent.fov and (silent.los==false or clearPath(origin,part,char)) then
+                if not bestDist or dist<bestDist then best,bestDist=part,dist end
+            end
+        end
+    end
+    return best
+end
+local silentState={hooked=false,logging=false,seen={}}
+local function silentReady()
+    return silent.on and not main.Visible
+end
+-- Remplace le premier Vector3 ou CFrame de la liste, ou celui d'indice demandé.
+local function redirectArgs(args,count,target)
+    local index=silent.argindex
+    local function swap(i)
+        local kind=typeof(args[i])
+        if kind=="Vector3" then args[i]=target.Position return true end
+        if kind=="CFrame" then args[i]=CFrame.lookAt(args[i].Position,target.Position) return true end
+        return false
+    end
+    if index>0 then return index<=count and swap(index) end
+    for i=1,count do
+        if swap(i) then return true end
+    end
+    return false
+end
+installSilent=function()
+    if silentState.hooked then return "already" end
+    local getraw=capability(function() return getrawmetatable end)
+    local setro=capability(function() return setreadonly end)
+    local newc=capability(function() return newcclosure end)
+    local getnc=capability(function() return getnamecallmethod end)
+    local checkc=capability(function() return checkcaller end)
+    if not (getraw and setro and newc and getnc) then return "missing" end
+    local ok,err=pcall(function()
+        local mt=getraw(game)
+        setro(mt,false)
+        local oldNamecall=mt.__namecall
+        local oldIndex=mt.__index
+        mt.__namecall=newc(function(self,...)
+            local method=getnc()
+            if checkc and checkc() then return oldNamecall(self,...) end
+            if silentState.logging and (method=="FireServer" or method=="InvokeServer") then
+                local key=tostring(self)
+                if not silentState.seen[key] then
+                    silentState.seen[key]=true
+                    local kinds={}
+                    for i,v in ipairs({...}) do kinds[i]=i..":"..typeof(v) end
+                    warn("[SD] "..method.." -> "..key.."  "..table.concat(kinds,"  "))
+                end
+            end
+            if silentReady() then
+                if silent.hookremote and (method=="FireServer" or method=="InvokeServer") then
+                    local named=silent.remote==""
+                    if not named then
+                        local okName,name=pcall(function() return self.Name end)
+                        named=okName and name==silent.remote
+                    end
+                    if named then
+                        local target=silentPick()
+                        if target then
+                            local args=table.pack(...)
+                            if redirectArgs(args,args.n,target) then
+                                return oldNamecall(self,table.unpack(args,1,args.n))
+                            end
+                        end
+                    end
+                end
+                if silent.hookray and (method=="Raycast" or method=="FindPartOnRay") then
+                    local target=silentPick()
+                    if target then
+                        local args=table.pack(...)
+                        if method=="Raycast" and typeof(args[1])=="Vector3" and typeof(args[2])=="Vector3" then
+                            local reach=args[2].Magnitude
+                            local aim=(target.Position-args[1])
+                            if aim.Magnitude>1e-3 then
+                                args[2]=aim.Unit*reach
+                                return oldNamecall(self,table.unpack(args,1,args.n))
+                            end
+                        elseif method=="FindPartOnRay" and typeof(args[1])=="Ray" then
+                            local from=args[1].Origin
+                            local reach=args[1].Direction.Magnitude
+                            local aim=(target.Position-from)
+                            if aim.Magnitude>1e-3 then
+                                args[1]=Ray.new(from,aim.Unit*reach)
+                                return oldNamecall(self,table.unpack(args,1,args.n))
+                            end
+                        end
+                    end
+                end
+            end
+            return oldNamecall(self,...)
+        end)
+        mt.__index=newc(function(self,key)
+            if (not checkc or not checkc()) and silentReady() and silent.hookmouse
+                and (key=="Hit" or key=="Target") then
+                local isMouse=false
+                pcall(function() isMouse=typeof(self)=="Instance" and self:IsA("Mouse") end)
+                if isMouse then
+                    local target=silentPick()
+                    if target then
+                        if key=="Hit" then return CFrame.new(target.Position) end
+                        return target
+                    end
+                end
+            end
+            return oldIndex(self,key)
+        end)
+        setro(mt,true)
+    end)
+    if not ok then return "error:"..tostring(err) end
+    silentState.hooked=true
+    return "ok"
+end
+logRemotes=function(seconds)
+    silentState.seen={}
+    silentState.logging=true
+    warn("[SD] enregistrement des remotes pendant "..seconds.."s : lance un couteau")
+    task.delay(seconds,function()
+        silentState.logging=false
+        warn("[SD] enregistrement terminé")
+    end)
+end
 connect(UIS.InputBegan,function(input,processed)
     -- Sans lissage, la caméra est placée dès l'appui pour que le lancer parte sur la cible.
     if processed or aim.smooth~=0 then return end
@@ -1676,8 +1905,8 @@ local function restoreInto(target,source)
     end
 end
 local function captureConfig()
-    local data={aim=packValue(aim),menu=packValue(menu),ui=packValue(pages[1].ui),
-        misc=packValue(pages[1].misc),pages={}}
+    local data={aim=packValue(aim),silent=packValue(silent),menu=packValue(menu),
+        ui=packValue(pages[1].ui),misc=packValue(pages[1].misc),pages={}}
     for i=1,#pages do
         local slice={}
         -- ui, config et misc sont des tables partagées : enregistrées une fois, pas quinze.
@@ -1702,6 +1931,7 @@ end
 local function applyConfigData(data)
     if type(data)~="table" then return false end
     restoreInto(aim,data.aim)
+    restoreInto(silent,data.silent)
     restoreInto(menu,data.menu)
     restoreInto(pages[1].ui,data.ui)
     restoreInto(pages[1].misc,data.misc)
