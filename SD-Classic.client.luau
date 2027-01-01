@@ -887,7 +887,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    version="2027-01-01.13"}
+    models={},clones={},hidden={},version="2027-01-01.14"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1064,6 +1064,110 @@ function changer.wornParts(look,modelName)
     if #byModel>0 then return byModel,"model" end
     return byName,"part names"
 end
+-- GREFFE DU MODÈLE ------------------------------------------------------------------
+-- Relevé du 1er janvier 2027 sur le build en cours : la lame équipée est un modèle nommé
+-- EquippedKnife, avec une pièce d'ancrage Center et une MeshPart Main. Les modèles de la
+-- boutique ont la même forme, avec une pièce d'ancrage VisualOrigin.
+-- Repeindre ne suffit pas : les skins de ce jeu sont des maillages différents, et
+-- MeshPart.MeshId n'est pas réinscriptible à l'exécution. On greffe donc les pièces du
+-- modèle source sur l'ancrage de ta lame, et on masque les pièces d'origine.
+changer.hostNames={EquippedKnife=true}
+changer.anchorNames={VisualOrigin=true,Center=true,Handle=true,Root=true}
+function changer.anchorOf(container)
+    local first
+    for _,obj in ipairs(container:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            if changer.anchorNames[obj.Name] then return obj end
+            if not first then first=obj end
+        end
+    end
+    if container:IsA("Model") and container.PrimaryPart then return container.PrimaryPart end
+    return first
+end
+-- Le conteneur de ta lame sur le personnage. Le nom relevé d'abord, puis tout modèle qui
+-- porte une pièce au nom d'ancrage connu, jamais une pièce de corps ni un accessoire.
+function changer.knifeHost()
+    local char=Players.LocalPlayer.Character
+    if not char then return nil end
+    for _,obj in ipairs(char:GetDescendants()) do
+        if changer.hostNames[obj.Name] and (obj:IsA("Model") or obj:IsA("Folder")) then
+            return obj
+        end
+    end
+    for _,obj in ipairs(char:GetDescendants()) do
+        if (obj:IsA("Model") or obj:IsA("Folder")) and not obj:IsA("Accessory") then
+            for _,kid in ipairs(obj:GetChildren()) do
+                if kid:IsA("BasePart") and changer.anchorNames[kid.Name] then return obj end
+            end
+        end
+    end
+    return nil
+end
+-- Pièce visible : quelque chose qu'on voit réellement, par opposition aux ancres et aux
+-- points de VFX que ce jeu met à transparence 1.
+function changer.visible(obj)
+    return obj:IsA("BasePart") and obj.Transparency<1
+end
+function changer.swap(model)
+    local host=changer.knifeHost()
+    if not host then return 0,"no knife model on your character" end
+    local hostAnchor=changer.anchorOf(host)
+    local srcAnchor=changer.anchorOf(model)
+    if not hostAnchor or not srcAnchor then return 0,"no anchor part" end
+    -- Masquage des pièces d'origine, avec leur transparence retenue pour le Reset.
+    for _,obj in ipairs(host:GetDescendants()) do
+        if changer.visible(obj) then
+            table.insert(changer.hidden,{part=obj,transparency=obj.Transparency})
+            pcall(function() obj.Transparency=1 end)
+        end
+    end
+    local made=0
+    for _,obj in ipairs(model:GetDescendants()) do
+        if changer.visible(obj) then
+            local ok=pcall(function()
+                local clone=obj:Clone()
+                clone:ClearAllChildren()
+                for _,kid in ipairs(obj:GetChildren()) do
+                    if kid:IsA("SpecialMesh") or kid:IsA("Decal") or kid:IsA("Texture")
+                        or kid:IsA("SurfaceAppearance") then
+                        kid:Clone().Parent=clone
+                    end
+                end
+                clone.Name="SD_"..obj.Name
+                clone.Anchored=false
+                clone.CanCollide=false
+                clone.CanQuery=false
+                clone.CanTouch=false
+                clone.Massless=true
+                -- Position relative conservée : la pièce garde sa place dans le modèle,
+                -- reportée sur l'ancrage de ta lame.
+                clone.CFrame=hostAnchor.CFrame*srcAnchor.CFrame:ToObjectSpace(obj.CFrame)
+                clone.Parent=host
+                local weld=Instance.new("WeldConstraint")
+                weld.Part0=hostAnchor
+                weld.Part1=clone
+                weld.Parent=clone
+                table.insert(changer.clones,clone)
+            end)
+            if ok then made=made+1 end
+        end
+    end
+    return made,nil
+end
+function changer.unswap()
+    local gone=0
+    for _,clone in ipairs(changer.clones) do
+        if clone and clone.Parent then pcall(function() clone:Destroy() end) gone=gone+1 end
+    end
+    changer.clones={}
+    for _,saved in ipairs(changer.hidden) do
+        if saved.part and saved.part.Parent then
+            pcall(function() saved.part.Transparency=saved.transparency end)
+        end
+    end
+    changer.hidden={}
+    return gone
+end
 -- Relevé de ce que ton personnage porte réellement. Une seule pièce touchée peut vouloir
 -- dire la bonne pièce, ou une coïncidence de nom sur autre chose : seul ce listing tranche.
 -- Chemin, classe, maillage, et une marque sur celles qui ont été repeintes.
@@ -1217,16 +1321,16 @@ function changer.search(name,base)
                             local look=changer.readLook(obj)
                             if look then
                                 exact={look=look,source=label.."/"..obj.Name,
-                                    name=obj.Name,kind="exact"}
+                                    name=obj.Name,model=obj,kind="exact"}
                                 break
                             end
                         elseif not partial and #key>=5 and #wanted>=5
                             and (key:find(wanted,1,true) or wanted:find(key,1,true)) then
                             local look=changer.readLook(obj)
-                            if look then partial={look=look,source=label.."/"..obj.Name,name=obj.Name,kind="partial"} end
+                            if look then partial={look=look,source=label.."/"..obj.Name,name=obj.Name,model=obj,kind="partial"} end
                         elseif not generic and wantedBase~="" and key==wantedBase then
                             local look=changer.readLook(obj)
-                            if look then generic={look=look,source=label.."/"..obj.Name,name=obj.Name,kind="base"} end
+                            if look then generic={look=look,source=label.."/"..obj.Name,name=obj.Name,model=obj,kind="base"} end
                         elseif #nearby<12 and wantedBase~="" and #key>=4
                             and (key:find(wantedBase,1,true) or wantedBase:find(key,1,true)) then
                             if not seen[obj.Name] then
@@ -1326,10 +1430,14 @@ function changer.equip(name,quiet,base)
     -- atteint le bouton, et c'est une information, pas un silence.
     if not quiet then changer.say("Equip "..name.."  (base "..tostring(base)..")") end
     local look=changer.looks[name]
-    if not look then
-        -- Jamais capturé : on va le chercher dans le jeu avant d'abandonner.
+    -- L'instance vivante du modèle, gardée pour la session : une apparence en cache ne
+    -- suffit pas pour greffer, il faut les pièces elles-mêmes.
+    local model=changer.models[name]
+    if not model then
         local found=changer.search(name,base)
         if found then
+            model=found.model
+            changer.models[name]=model
             look=found.look
             changer.source=found.source
             changer.sourceName=found.name
@@ -1386,10 +1494,18 @@ function changer.equip(name,quiet,base)
         end
         if changer.paintPart(obj,entry or look[1]) then loose=loose+1 end
     end
-    if done==0 and loose==0 then
+    -- La greffe est la voie principale. Repeindre ne change qu'une couleur et une texture ;
+    -- les skins de ce jeu sont des maillages différents, et MeshPart.MeshId est en lecture
+    -- seule à l'exécution. Sans le modèle vivant, il ne reste que la peinture.
+    local grafted,why=0,nil
+    if model then
+        changer.unswap()
+        grafted,why=changer.swap(model)
+    end
+    if done==0 and loose==0 and grafted==0 then
         if not quiet then
-            changer.lastReport="found the model, but nothing on your character matched it.  "
-                ..changer.dump("pieces portees non reconnues pour "..name)
+            changer.lastReport=(why or "nothing matched on your character")..".  "
+                ..changer.dump("greffe impossible pour "..name)
         end
         return false
     end
@@ -1412,7 +1528,7 @@ function changer.equip(name,quiet,base)
             if changer.kind=="base" then tag=tag.."  (base model, not the skin)"
             elseif changer.kind=="partial" then tag=tag.."  (name match, check it)" end
         end
-        changer.lastReport=string.format("%d in tools, %d worn (%s)%s%s",done,loose,
+        changer.lastReport=string.format("%d grafted, %d painted (%s)%s%s",grafted,loose+done,
             changer.wornHow or "-",refused>0 and (", "..refused.." refused") or "",tag)
     end
     changer.source=nil
@@ -1434,6 +1550,9 @@ function changer.restore()
             end
         end
     end
+    -- Les greffes partent en premier : ce sont des pièces que nous avons créées, et elles
+    -- survivraient à la restauration des couleurs si on les laissait.
+    local gone=changer.unswap()
     -- Les pièces portées sont rendues une à une, depuis la sauvegarde prise sur chacune.
     -- Passer par une signature de maillage ne suffisait pas : deux pièces d'un même couteau
     -- peuvent porter le même nom et des couleurs différentes.
@@ -1451,7 +1570,7 @@ function changer.restore()
     changer.wornHow=nil
     for _,conn in ipairs(changer.conns) do conn:Disconnect() end
     changer.conns={}
-    changer.lastReport=string.format("original restored, %d worn parts back",back)
+    changer.lastReport=string.format("original restored, %d grafts removed, %d parts back",gone,back)
 end
 function changer.save()
     local ok,encoded=pcall(function()
