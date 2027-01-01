@@ -276,7 +276,7 @@ local tab,section=1,2
 local function page() return pages[(tab-1)*#cats+section] end
 -- Réglages de visée, communs aux trois profils.
 local function defaultAim()
-    return {on=false,part="Head",fov=120,smooth=0,activation="Left Click",key="None",
+    return {on=false,part="Head",fov=120,smooth=0,activation="Right Click",key="None",
         los=true,ignoreTeam=true,circle=true}
 end
 local aim=defaultAim()
@@ -291,7 +291,8 @@ local screen=embedded and host or new("ScreenGui",nil,{Name="SD_Classic"})
 screen.Enabled=true
 screen.ResetOnSpawn=false
 screen.DisplayOrder=12
-screen.IgnoreGuiInset=false
+-- Plein écran : le centre du canvas doit coïncider avec le centre du viewport de la caméra.
+screen.IgnoreGuiInset=true
 screen.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 screen.AutoLocalize=false
 local studio=screen:FindFirstChild("ApercuStudio")
@@ -323,7 +324,9 @@ local fovRing=corner(new("Frame",canvas,{Name="FOV",AnchorPoint=V(.5,.5),Positio
 local fovStroke=new("UIStroke",fovRing,{Thickness=1,Color=violet})
 local function syncFov()
     fovRing.Size=UDim2.fromOffset(aim.fov*2,aim.fov*2)
-    fovRing.Visible=aim.on and aim.circle
+    -- Le cercle reste visible pour le réglage ; il s'attinue quand l'aimbot est coupé.
+    fovRing.Visible=aim.circle
+    fovStroke.Transparency=aim.on and 0 or .55
 end
 local offset=V(0,0)
 local function adjust()
@@ -427,16 +430,8 @@ end
 local function placeRig(model,pivot)
     model:PivotTo(CFrame.new(0,pivot.Position.Y,0)*CFrame.Angles(0,rigAngle,0)*(pivot-pivot.Position))
 end
-local function drawPreview(parent,e,text,accent)
-    local cx=117
-    local function box(x,y,w,h,tint,layer,transparency)
-        return frame(parent,"Overlay",x,y-54,w,h,tint,transparency,layer)
-    end
-    if e.on and e.glow then halo(parent,cx,212,105,e.color,1) end
-    art(parent,"BaseRing",cx-81,334,162,18,accent:Lerp(black,.60),2)
-    if e.on and e.fill then box(cx-86,130,172,270,e.color,2,.81) end
-    -- Emplacement personnel : personnage 3D du joueur local, ou image fixe si une image est fournie.
-    -- Image fournie ou image du modele : image fixe. Sinon personnage 3D que l'on tourne.
+-- Emplacement du personnage : personnage 3D du joueur local, ou image fixe si une image est fournie.
+local function previewSlot(parent)
     local image=IMAGE_PERSONNAGE
     if image=="" and template and template:IsA("ImageLabel") then image=template.Image end
     local current=rig
@@ -469,12 +464,41 @@ local function drawPreview(parent,e,text,accent)
     end
     slot.Name="Personnage"
     slot.BackgroundTransparency=1
-    slot.Position=off(cx-88,79)
+    slot.Position=off(29,79)
     slot.Size=off(176,264)
     slot.Visible=true
     slot.AnchorPoint=V(0,0)
     slot.ZIndex=3
     slot.Parent=parent
+    return slot
+end
+local function drawAimPreview(parent,e,fg,accent)
+    local cx=117
+    previewSlot(parent)
+    local zones={Head={-25.5,3,51,46},Torso={-29.5,53,59,106},Legs={-21.5,161,43,103}}
+    for name,z in pairs(zones) do
+        local chosen=e.part==name
+        local f=frame(parent,name,cx+z[1],79+z[2],z[3],z[4],chosen and accent or fg,chosen and .55 or .9,4)
+        new("UIStroke",f,{Thickness=chosen and 1.5 or 1,Color=chosen and accent or fg,Transparency=chosen and 0 or .5})
+    end
+    if e.circle then
+        local r=18+e.fov*.32
+        oval(parent,cx,211,2*r,2*r,accent,4,1,.25)
+    end
+    label(parent,"Valeur",string.format("FOV %d px   Smoothing %d",e.fov,e.smooth),10,350,214,16,11,fg,false,center)
+    label(parent,"Valeur",e.activation,10,368,214,16,11,fg,false,center)
+end
+local function drawPreview(parent,e,text,accent)
+    local cx=117
+    local function box(x,y,w,h,tint,layer,transparency)
+        return frame(parent,"Overlay",x,y-54,w,h,tint,transparency,layer)
+    end
+    if e.on and e.glow then halo(parent,cx,212,105,e.color,1) end
+    art(parent,"BaseRing",cx-81,334,162,18,accent:Lerp(black,.60),2)
+    if e.on and e.fill then box(cx-86,130,172,270,e.color,2,.81) end
+    -- Emplacement personnel : personnage 3D du joueur local, ou image fixe si une image est fournie.
+    previewSlot(parent)
+    if not e.on then return end
     if not e.on then return end
     if e.name and NOM_PERSONNAGE~="" then
         label(parent,"Nom",NOM_PERSONNAGE,6,51,222,18,13,text,true,center)
@@ -537,7 +561,7 @@ local aimOptions={
     {"Target Part","part","list",112,{"Head","Torso","Legs"}},
     {"FOV Radius","fov","number",141,10,300,"%d px"},
     {"Smoothing","smooth","number",170,0,100,"%d"},
-    {"Activation","activation","list",199,{"Left Click","Always","Hold Key"}},
+    {"Activation","activation","list",199,{"Right Click","Left Click","Always","Hold Key"}},
     {"Aim Key","key","bind",228,nil,nil,nil,aimKey},
     {"Check Line of Sight","los","toggle",257},
     {"Skip Teammates","ignoreTeam","toggle",286},
@@ -830,10 +854,16 @@ paint=function()
         end
     end
     if section==1 then
-        local a=panel(117,"COMBAT","Knife Duels",1,state.game)
-        local b=panel(360,"AIMBOT","Auto-aim inside the FOV circle",3,aim)
-        rows(a,117,combat,"game")
-        rows(b,360,aimOptions,"aim",syncFov,aim)
+        local a=panel(117,"AIMBOT","Auto-aim inside the FOV circle",1,aim)
+        local b=panel(360,"AIM PREVIEW","",6)
+        local stage=frame(b,"Aperçu",0,0,234,421,white,1,1)
+        local function refresh()
+            syncFov()
+            stage:ClearAllChildren()
+            drawAimPreview(stage,aim,fg,color)
+        end
+        rows(a,117,aimOptions,"aim",refresh,aim)
+        refresh()
     elseif section==2 then
         local a=panel(117,"ESP Settings","Configure player visuals",2,state.esp)
         local b=panel(360,"ESP Preview","",6)
@@ -873,15 +903,20 @@ end
 
 -- Visée : cible la partie choisie du joueur le plus proche du centre, à l'intérieur du cercle FOV.
 local rayParams=RaycastParams.new()
+-- R15 puis R6 : "Left Leg" et "Right Leg" portent une espace, les noms R15 n'en ont pas.
+local legNames={"RightLowerLeg","LeftLowerLeg","RightFoot","LeftFoot",
+    "RightUpperLeg","LeftUpperLeg","Right Leg","Left Leg"}
 local function aimPart(char,e)
     if e.part=="Head" then return char:FindFirstChild("Head") end
     if e.part=="Torso" then
         return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
     end
-    for _,name in ipairs({"LeftLeg","RightLeg","LeftFoot","RightFoot","LeftLowerLeg","RightLowerLeg"}) do
+    for _,name in ipairs(legNames) do
         local part=char:FindFirstChild(name)
         if part then return part end
     end
+    -- Aucun membre inférieur trouvé : on retombe sur le buste plutôt que d'ignorer la cible.
+    return char:FindFirstChild("HumanoidRootPart")
 end
 local function hostile(p,e)
     if not e.ignoreTeam then return true end
@@ -893,7 +928,9 @@ local function pickTarget(e)
     if not cam then return nil end
     local me=Players.LocalPlayer
     local origin=cam.CFrame.Position
-    local center=canvas.AbsoluteSize/2
+    -- WorldToViewportPoint rend des coordonnées viewport : le centre doit venir de la caméra,
+    -- pas du canvas, sinon l'écart vaut l'inset GUI.
+    local center=cam.ViewportSize/2
     rayParams.FilterType=Enum.RaycastFilterType.Exclude
     rayParams.FilterDescendantsInstances=me.Character and {me.Character} or {}
     local best,bestDist
@@ -914,31 +951,46 @@ local function pickTarget(e)
     end
     return best
 end
+local holdButtons={["Left Click"]=Enum.UserInputType.MouseButton1,["Right Click"]=Enum.UserInputType.MouseButton2}
 local function aimHeld(e)
     if e.activation=="Always" then return true end
-    if e.activation=="Left Click" then return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end
+    local button=holdButtons[e.activation]
+    if button then return UIS:IsMouseButtonPressed(button) end
     return e.key~="None" and UIS:IsKeyDown(Enum.KeyCode[e.key]) or false
 end
-local function moveToward(char,e,dt)
+-- Rotation de visée conservée entre les frames. Le script de caméra réécrit cam.CFrame avant
+-- SDAim : sans cet état, le lissage repartirait de la direction du joueur à chaque frame et
+-- se figerait à une fraction du trajet au lieu de converger.
+local aimLook
+local function moveToward(char,e,dt,snap)
     local cam=char and workspace.CurrentCamera
     local part=cam and aimPart(char,e)
-    if not part then return end
-    local target=CFrame.lookAt(cam.CFrame.Position,part.Position,cam.CFrame.UpVector)
-    local alpha=e.smooth==0 and 1 or 1-math.exp(-dt/(e.smooth*.006))
-    cam.CFrame=cam.CFrame:Lerp(target,alpha)
+    if not part then aimLook=nil return end
+    local origin=cam.CFrame.Position
+    local goal=CFrame.lookAt(origin,part.Position,cam.CFrame.UpVector)
+    if snap or e.smooth==0 then
+        aimLook=goal
+    else
+        -- La caméra suit le joueur : on replace la rotation mémorisée sur la position courante.
+        local from=aimLook and CFrame.new(origin)*(aimLook-aimLook.Position) or cam.CFrame
+        aimLook=from:Lerp(goal,math.clamp(1-math.exp(-dt/(e.smooth*.006)),0,1))
+    end
+    cam.CFrame=aimLook
 end
 local function stepAim(dt)
     local e=aim
     local target=e.on and not main.Visible and aimHeld(e) and pickTarget(e) or nil
     local col=target and rgb(57,250,146) or (page().ui.on and page().ui.primary or violet)
     if fovStroke.Color~=col then fovStroke.Color=col end
-    if target then moveToward(target,e,dt) end
+    if target then moveToward(target,e,dt) else aimLook=nil end
 end
 RunService:BindToRenderStep("SDAim",Enum.RenderPriority.Camera.Value+1,stepAim)
 connect(UIS.InputBegan,function(input,processed)
     -- Sans lissage, la caméra est placée dès l'appui pour que le lancer parte sur la cible.
-    if processed or input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
-    if aim.on and aim.activation=="Left Click" and aim.smooth==0 and not main.Visible then moveToward(pickTarget(aim),aim,0) end
+    if processed or aim.smooth~=0 then return end
+    local button=holdButtons[aim.activation]
+    if not button or input.UserInputType~=button then return end
+    if aim.on and not main.Visible then moveToward(pickTarget(aim),aim,0,true) end
 end)
 screen.Destroying:Connect(function()
     currentRender=currentRender+1
