@@ -592,7 +592,7 @@ local preview={{"Preview Health","health","number",435,0,100,"%d%%"},{"Preview D
 local miscOptions={
     {"Field of View","fov","number",112,30,120,"%d"},
     {"FOV Mode","fovmode","list",141,{"Vertical","Diagonal","MaxAxis"}},
-    {"Stretch","width","number",170,50,100,"%d%%"},
+    {"Stretch","width","number",170,50,150,"%d%%"},
     {"Camera Distance","zoom","number",199,0,128,"%d"},
     {"Force First Person","firstperson","toggle",228},
     {"Graphics Quality","quality","number",257,0,21,"%d"},
@@ -613,11 +613,6 @@ local function ratioName(r)
     end
     return string.format("%.2f : 1",r)
 end
--- Champ vertical donnant le champ horizontal d'un écran « squeeze » fois moins large.
-local function squeezedFov(fov,squeeze)
-    if squeeze>=1 then return fov end
-    return math.deg(2*math.atan(math.tan(math.rad(fov)/2)*squeeze))
-end
 -- Étirement réel. On remplace la matrice de la caméra par une matrice non orthonormée :
 -- l'axe droit est multiplié par le facteur, donc la transformation de vue divise
 -- l'horizontale d'autant et l'image s'étire. Les vecteurs sont renormalisés avant usage,
@@ -633,8 +628,9 @@ end
 local function stepStretch()
     local m=pages[1].misc
     if not m.on then return end
-    local factor=math.clamp(m.width,50,100)/100
-    if factor>=1 then return end
+    -- Sous 100 l'image est tirée en largeur, au-dessus elle est resserrée. 100 ne touche à rien.
+    local factor=math.clamp(m.width,50,150)/100
+    if math.abs(factor-1)<.005 then return end
     local cam=workspace.CurrentCamera
     if cam then pcall(stretchCamera,cam,factor) end
 end
@@ -1197,13 +1193,17 @@ paint=function()
         refreshReadouts=function()
             local cam=workspace.CurrentCamera
             local window,stretch,shape="unknown","off","native"
-            local factor=m.on and math.clamp(m.width,50,100)/100 or 1
+            local factor=m.on and math.clamp(m.width,50,150)/100 or 1
             if cam then
                 local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
                 window=round(vw).." x "..round(vh)
                 if vh>0 then shape=ratioName(vw/vh*factor) end
             end
-            if factor<1 then stretch=string.format("%d%%  ·  %.2fx wider",round(factor*100),1/factor) end
+            if factor<1 then
+                stretch=string.format("%d%%  ·  %.2fx wider",round(factor*100),1/factor)
+            elseif factor>1 then
+                stretch=string.format("%d%%  ·  %.2fx narrower",round(factor*100),factor)
+            end
             values["Window"].Text=window
             values["Stretch"].Text=stretch
             values["Apparent shape"].Text=shape
@@ -1216,7 +1216,7 @@ paint=function()
             values["Fog"].Text=(m.on and m.nofog) and "removed" or "game default"
         end
         refreshReadouts()
-        local note=label(b,"Valeur","Stretch squeezes the camera matrix sideways, so the whole picture is pulled wider the lower you drag it. 75% gives the 4:3 look on a 16:9 window. This leans on Roblox accepting a non-orthonormal camera CFrame; if a future client normalises it, the slider simply stops having an effect.",14,304,206,110,11,muted,false)
+        local note=label(b,"Valeur","Stretch scales the camera matrix sideways. Below 100% the whole picture is pulled wider, above 100% it is squeezed narrower, and 100% leaves it alone. 75% gives the 4:3 look on a 16:9 window. This leans on Roblox accepting a non-orthonormal camera CFrame; if a client normalises it, the slider simply stops having an effect.",14,304,206,110,11,muted,false)
         note.TextWrapped=true
     end
     nextBody.Parent=main
