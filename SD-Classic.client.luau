@@ -267,8 +267,10 @@ local tabs={"Enemies","Teammates","Self"}
 local cats={"Combat","ESP","World"}
 local tab,section=1,2
 local function page() return pages[(tab-1)*3+section] end
-local template=script and script:FindFirstChild("Personnage")
-local host=script and script.Parent
+-- Dans un executeur, `script` est une table et non une Instance : on ne l'utilise que s'il est reel.
+local container=typeof(script)=="Instance" and script or nil
+local template=container and container:FindFirstChild("Personnage")
+local host=container and container.Parent
 local embedded=host and host:IsA("ScreenGui") and host.Name=="SD_Classic"
 local old=pg:FindFirstChild("SD_Classic")
 local screen=embedded and host or new("ScreenGui",nil,{Name="SD_Classic"})
@@ -898,8 +900,8 @@ screen.Destroying:Connect(function()
         if s.template then s.template:Destroy() end
     end
 end)
-if script and not embedded then
-    script.Destroying:Connect(function() if screen.Parent then screen:Destroy() end end)
+if container and not embedded then
+    container.Destroying:Connect(function() if screen.Parent then screen:Destroy() end end)
 end
 paint()
 -- Le modèle reste visible dans Studio, même avant le lancement du LocalScript.
