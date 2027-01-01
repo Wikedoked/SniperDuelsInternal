@@ -39,7 +39,7 @@ AIMBOT
 
 Dans Combat, le bouton Aimbot en haut du bandeau ouvre ses réglages ; le bouton General revient aux réglages du jeu et de l'interface.
 • Active Aimbot avec l'interrupteur de l'en-tête du panneau. Le cercle FOV s'affiche au centre de l'écran et devient vert quand une cible est verrouillée.
-• Target Part choisit la partie visée : Head, Torso ou Legs. L'aperçu de droite dessine un exosquelette et met le groupe choisi en couleur d'accent.
+• Target Part choisit la partie visée : Head, Torso ou Legs. L'aperçu de droite montre ton personnage, immobile, avec un cercle sur la zone visée et un karambit posé en face.
 • FOV Radius règle le rayon du cercle en pixels. Une cible est prise seulement si la partie visée se trouve dans le cercle.
 • Smoothing règle la vitesse de la caméra : 0 verrouille immédiatement, une valeur haute suit la cible lentement.
 • Activation : Right Click vise pendant l'appui sur le bouton droit, Left Click sur le bouton gauche, Always vise dès qu'une cible est dans le cercle, Hold Key vise pendant l'appui sur la touche de Aim Key. Right Click est le mode par défaut.
