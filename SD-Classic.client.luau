@@ -893,7 +893,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.30"}
+    models={},clones={},hidden={},version="2027-01-02.31"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -2250,11 +2250,14 @@ paint=function()
         local stage=frame(b,"Aperçu",0,0,234,421,white,1,1)
         local function drawSilentStatus()
             local hooked=false
+            -- Relevé des capacités à la simple ouverture de l'onglet, sans rien activer.
+            -- Le faire dépendre de l'interrupteur voulait dire qu'un interrupteur qui ne
+            -- répond pas emporte aussi le moyen de savoir pourquoi.
+            silentState.report(silent.on and "panneau ouvert, silent actif"
+                or "panneau ouvert, silent au repos")
             if silent.on then
                 local outcome=installSilent and installSilent() or "missing"
                 hooked=outcome=="ok" or outcome=="already"
-                -- Le relevé des capacités part une fois par résultat distinct : c'est lui
-                -- qui dit quelle voie est ouverte chez toi, sans que j'aie à le supposer.
                 silentState.report(outcome)
                 if not hooked then
                     label(stage,"Valeur",outcome=="missing"
@@ -3667,9 +3670,10 @@ end
 -- Bannière de chargement : elle dit quelle version tourne, et elle sert de test de console.
 -- Rien ici, c'est que ta console n'affiche ni print ni warn, et le relevé se lira alors
 -- dans SD-Classic.dump.txt.
-if not pcall(print,"[SD] SD-Classic charge  ·  build "..changer.version) then
-    pcall(warn,"[SD] SD-Classic charge  ·  build "..changer.version)
-end
+-- La bannière passe par le journal : sans elle dans le fichier, un relevé ne disait pas
+-- quelle version l'avait produit, et je devais le deviner à son contenu.
+changer.say("SD-Classic charge  ·  build "..changer.version
+    .."  ·  silent="..tostring(silent.on).."  hookmouse="..tostring(silent.hookmouse))
 -- Vitesse du couteau : lue une fois au chargement dans la configuration du jeu. Elle ne
 -- remplace jamais un réglage que tu as posé toi-même, elle ne comble que le zéro initial.
 task.spawn(function()
