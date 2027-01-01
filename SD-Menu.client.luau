@@ -718,7 +718,7 @@ paint=function()
     oval(side,26,405,14,14,fg,4) oval(side,26,406,11,11,black,5)
     for _,k in ipairs({-1,1}) do line(side,26+k,407,26+3.4*k,405,color,1.3,6) end
     local me=Players.LocalPlayer
-    local owner=game.CreatorType==Enum.CreatorType.Player and me.UserId==game.CreatorId
+    local owner=game.CreatorType==Enum.CreatorType.User and me.UserId==game.CreatorId
     label(side,"Profil",NOM_PROFIL~="" and NOM_PROFIL or me.DisplayName,47,395,61,14,12,fg,true)
     label(side,"Rôle",ROLE_PROFIL~="" and ROLE_PROFIL or (owner and "Owner" or "Member"),47,408,64,13,11,muted,false)
 
