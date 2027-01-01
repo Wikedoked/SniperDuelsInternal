@@ -33,17 +33,21 @@ COMMANDES
 • Clique sur une couleur et valide avec Apply. Clique à l’extérieur pour annuler.
 • Dans Combat, sélectionne une touche puis utilise Retour arrière ou Suppr pour l’effacer.
 • ESP règle l'aperçu local. World modifie le dessin du paysage dans le panneau droit.
+• La touche du menu est prise en compte même quand le jeu capte le clavier, pour que le menu reste joignable en partie.
 
 AIMBOT
 
 Dans Combat, le bouton Aimbot en haut du bandeau ouvre ses réglages ; le bouton General revient aux réglages du jeu et de l'interface.
 • Active Aimbot avec l'interrupteur de l'en-tête du panneau. Le cercle FOV s'affiche au centre de l'écran et devient vert quand une cible est verrouillée.
-• Target Part choisit la partie visée : Head, Torso ou Legs.
+• Target Part choisit la partie visée : Head, Torso ou Legs. L'aperçu de droite dessine un exosquelette et met le groupe choisi en couleur d'accent.
 • FOV Radius règle le rayon du cercle en pixels. Une cible est prise seulement si la partie visée se trouve dans le cercle.
 • Smoothing règle la vitesse de la caméra : 0 verrouille immédiatement, une valeur haute suit la cible lentement.
 • Activation : Right Click vise pendant l'appui sur le bouton droit, Left Click sur le bouton gauche, Always vise dès qu'une cible est dans le cercle, Hold Key vise pendant l'appui sur la touche de Aim Key. Right Click est le mode par défaut.
 • Avec Smoothing à 0, la caméra est posée sur la cible dès la frame de l'appui, avant que le lancer parte. Au-dessus de 0, elle y converge en continu tant que le bouton reste tenu.
-• Check Line of Sight ignore les cibles cachées derrière un mur. Skip Teammates ignore les joueurs de la même équipe quand le jeu utilise les équipes Roblox. Show FOV Circle affiche ou masque le cercle.
+• Check Line of Sight ignore les cibles cachées derrière un mur. Une pièce invisible et traversable ne compte pas comme un obstacle.
+• Skip Teammates ignore les joueurs de la même équipe, uniquement si le jeu déclare au moins deux équipes Roblox. Sinon tous les joueurs restent des cibles.
+• Show FOV Circle affiche ou masque le cercle. Le cercle reste visible pendant le réglage même quand l'aimbot est coupé ; il s'atténue alors.
+• La cible verrouillée garde la priorité tant qu'elle reste dans le cercle, pour éviter que la visée saute entre deux joueurs proches du centre.
 • La visée s'arrête tant que le menu est ouvert.
 • La visée déplace la caméra vers la cible la plus proche du centre de l'écran. Elle n'anticipe ni le déplacement de la cible ni le temps de vol du couteau.
 Les réglages de visée sont communs aux trois profils.
@@ -51,5 +55,13 @@ Les réglages de visée sont communs aux trois profils.
 Le logo et les reflets sont intégrés au code. Si EditableImage est indisponible, le script affiche une version simplifiée avec des composants d’interface.
 La version PNG du logo est incluse dans le dossier Ressources si tu préfères la publier comme image et renseigner IMAGE_LOGO.
 
-Les réglages restent locaux pendant la session. Ils ne modifient ni les autres joueurs, ni les paramètres Roblox, ni le monde du jeu.
+CONFIGURATION
+
+Les réglages sont relus au démarrage et réécrits dès qu'ils changent, avec deux secondes de délai au plus.
+Avec un exécuteur qui expose writefile, readfile et isfile, ils sont gardés dans SD-Classic.config.json et survivent à la fermeture comme au changement de partie.
+Sans ces fonctions, dans Roblox Studio par exemple, ils ne tiennent que le temps de la session.
+Quand queue_on_teleport est disponible, sous ce nom ou sous syn et fluxus, le script est relancé seul après un téléport.
+Un champ dont le type ne correspond plus à la version courante reprend sa valeur par défaut, le reste de la configuration est conservé.
+
+Les réglages restent locaux. Ils ne modifient ni les autres joueurs, ni les paramètres Roblox, ni le monde du jeu.
 Aucune extension, bibliothèque externe, connexion HTTP ou application Windows n’est nécessaire.
