@@ -865,7 +865,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},coats=nil,coatFrom=nil,version="2027-01-02.35"}
+    models={},clones={},hidden={},coats=nil,coatFrom=nil,version="2027-01-02.36"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1224,6 +1224,28 @@ function changer.skinFor(name)
             if #list>0 then return list,"KnifeTextures/"..obj.Name.." ("..#list..")" end
         end
     end
+    -- Échec : on imprime les noms qui partagent le plus long début avec celui cherché.
+    -- Sans ça, « peinture introuvable » ne dit pas si le nom du catalogue diffère de celui
+    -- du jeu, et c'est la seule chose qui compte pour corriger.
+    local best={}
+    for _,obj in ipairs(folder:GetChildren()) do
+        local key=changer.normalise(obj.Name)
+        local shared=0
+        while shared<#key and shared<#wanted and key:sub(shared+1,shared+1)==wanted:sub(shared+1,shared+1) do
+            shared=shared+1
+        end
+        if shared>=4 then table.insert(best,{name=obj.Name,score=shared}) end
+    end
+    table.sort(best,function(a,b) return a.score>b.score end)
+    if #best>0 then
+        local shown={}
+        for i=1,math.min(8,#best) do table.insert(shown,best[i].name) end
+        changer.say("peinture introuvable pour « "..tostring(name).." » ("..wanted..")")
+        changer.say("  noms approchants : "..table.concat(shown,", "))
+    else
+        changer.say("peinture introuvable pour « "..tostring(name).." » ("..wanted
+            .."), aucun nom approchant dans KnifeTextures")
+    end
     return nil
 end
 -- Shared.KnifeAssetResolver porte dans son nom ce qu'il fait : résoudre un couteau vers ses
@@ -1246,8 +1268,11 @@ function changer.assetReport()
         if node then
             local kids=node:GetChildren()
             changer.say(("Assets.%s : %d entrees"):format(folder,#kids))
+            -- KnifeTextures porte 252 entrées et c'est la liste qui décide de tout : elle
+            -- sort en entier. Les autres dossiers restent plafonnés, ils sont courts.
+            local cap=(folder=="KnifeTextures") and 300 or 45
             for i,kid in ipairs(kids) do
-                if i>45 then changer.say("  ... et "..(#kids-45).." autres") break end
+                if i>cap then changer.say("  ... et "..(#kids-cap).." autres") break end
                 -- Pour un modèle, on dit aussi ce qu'il porte : c'est ce qui distingue une
                 -- forme nue d'une pièce qui emmène déjà sa peinture.
                 local extra=""
