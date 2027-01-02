@@ -865,7 +865,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.34"}
+    models={},clones={},hidden={},coats=nil,coatFrom=nil,version="2027-01-02.35"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1177,6 +1177,55 @@ function changer.skinTexture(name)
     end
     return nil
 end
+-- ARCHITECTURE DES COUTEAUX, relevée le 2 janvier 2027 sur le build en cours.
+-- Assets.Knives est VIDE : il n'existe aucun modèle par skin. Le jeu compose.
+--   Assets.KnifeTypes     : 16 formes nues, toutes sans texture — Bayonet, Kukri,
+--                           Karambit, Skeleton, Butterfly, Katana, Bowie, Sickle,
+--                           Pitchfork, Scythe, Stiletto, DualDaggers, et des variantes V2.
+--   Assets.KnifeTextures  : 252 peintures, une par skin, en SurfaceAppearance — SolarKukri,
+--                           CosmicKarambit, ArcticKukri, HologramButterfly… Les couteaux en
+--                           plusieurs morceaux ont un Folder de plusieurs SurfaceAppearance.
+-- D'où la lame blanche : je greffais la forme de KnifeTypes sans jamais aller chercher la
+-- peinture, qui n'est ni une TextureID ni une Texture mais une SurfaceAppearance à côté.
+-- Forme du couteau. Le catalogue dit « M9 Bayonet », le jeu dit « Bayonet » : on accepte
+-- l'égalité, puis le suffixe, ce qui couvre le préfixe de marque sans le coder en dur.
+function changer.shapeFor(base)
+    local assets=game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
+    local types=assets and assets:FindFirstChild("KnifeTypes")
+    if not types then return nil end
+    local wanted=changer.normalise(base or "")
+    if wanted=="" then return nil end
+    local suffix
+    for _,obj in ipairs(types:GetChildren()) do
+        local key=changer.normalise(obj.Name)
+        if key==wanted then return obj,"KnifeTypes/"..obj.Name end
+        -- Suffixe seulement, et jamais une variante V2 quand la base ne la demande pas.
+        if #key>=5 and wanted:sub(-#key)==key and not suffix then suffix=obj end
+    end
+    if suffix then return suffix,"KnifeTypes/"..suffix.Name end
+    return nil
+end
+-- Peinture du skin. Une SurfaceAppearance, ou un Folder qui en contient plusieurs pour les
+-- couteaux en morceaux. Rien d'autre n'est accepté : une correspondance approximative
+-- poserait la peinture d'un autre couteau, ce qui est pire qu'une lame nue.
+function changer.skinFor(name)
+    local assets=game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
+    local folder=assets and assets:FindFirstChild("KnifeTextures")
+    if not folder then return nil end
+    local wanted=changer.normalise(name or "")
+    if wanted=="" then return nil end
+    for _,obj in ipairs(folder:GetChildren()) do
+        if changer.normalise(obj.Name)==wanted then
+            if obj:IsA("SurfaceAppearance") then return {obj},"KnifeTextures/"..obj.Name end
+            local list={}
+            for _,kid in ipairs(obj:GetDescendants()) do
+                if kid:IsA("SurfaceAppearance") then table.insert(list,kid) end
+            end
+            if #list>0 then return list,"KnifeTextures/"..obj.Name.." ("..#list..")" end
+        end
+    end
+    return nil
+end
 -- Shared.KnifeAssetResolver porte dans son nom ce qu'il fait : résoudre un couteau vers ses
 -- ressources. On ne suppose pas son interface, on la relève et on l'essaie. Ce qu'il rend
 -- est imprimé une fois, et utilisé seulement si c'est exploitable.
@@ -1401,9 +1450,22 @@ function changer.swapOne(model,host)
                 -- Position relative conservée : la pièce garde sa place dans le modèle,
                 -- reportée sur l'ancrage de ta lame.
                 clone.CFrame=hostFrame*srcFrame:ToObjectSpace(obj.CFrame)
-                -- Le modèle de Assets.Knives est la forme nue. La peinture du skin, quand
-                -- elle existe ailleurs, est posée ici et seulement ici.
-                if changer.skin then changer.dressPart(clone,changer.skin) end
+                -- La forme vient nue de KnifeTypes. La peinture se pose ici : une
+                -- SurfaceAppearance clonée sur la pièce, celle du rang correspondant quand
+                -- le skin en compte plusieurs, la première sinon.
+                if changer.coats then
+                    local coat=changer.coats[made+1] or changer.coats[1]
+                    if coat then
+                        pcall(function()
+                            for _,kid in ipairs(clone:GetChildren()) do
+                                if kid:IsA("SurfaceAppearance") then kid:Destroy() end
+                            end
+                            coat:Clone().Parent=clone
+                        end)
+                    end
+                elseif changer.skin then
+                    changer.dressPart(clone,changer.skin)
+                end
                 clone.Parent=host
                 local weld=Instance.new("WeldConstraint")
                 weld.Part0=weldTo
@@ -1807,6 +1869,20 @@ function changer.equip(name,quiet,base)
     -- L'instance vivante du modèle, gardée pour la session : une apparence en cache ne
     -- suffit pas pour greffer, il faut les pièces elles-mêmes.
     local model=changer.models[name]
+    -- Voie normale du jeu : la forme dans KnifeTypes, la peinture dans KnifeTextures.
+    -- Elle passe avant la recherche par nom, qui ne trouve que des formes nues puisque
+    -- Assets.Knives est vide sur ce build.
+    if not model then
+        local shape,shapeFrom=changer.shapeFor(base)
+        if shape then
+            model=shape
+            changer.models[name]=shape
+            changer.source=shapeFrom
+            changer.sourceName=shape.Name
+            changer.kind="type"
+            look=changer.readLook(shape) or look
+        end
+    end
     if not model then
         local found=changer.search(name,base)
         if found then
@@ -1891,9 +1967,13 @@ function changer.equip(name,quiet,base)
             changer.lastGrafted=#changer.clones
             return true
         end
-        -- La peinture du skin est résolue une fois par équipement, avant la greffe, pour
-        -- ne pas refouiller les dossiers de textures à chaque pièce clonée.
-        changer.skin=changer.skinTexture(name)
+        -- La peinture du skin, résolue une fois par équipement. Les SurfaceAppearance de
+        -- KnifeTextures d'abord : c'est la voie du jeu. Les anciennes pistes ne servent que
+        -- si ce nom n'y figure pas.
+        local coats,coatFrom=changer.skinFor(name)
+        changer.coats=coats
+        changer.skin=(not coats) and changer.skinTexture(name) or nil
+        changer.coatFrom=coatFrom
         changer.clearGrafts()
         grafted,why=changer.swap(model)
     end
@@ -1917,10 +1997,11 @@ function changer.equip(name,quiet,base)
         changer.say(string.format("modele trouve : %s (%s)  ·  reconnaissance : %s  ·  greffe : %s",
             tostring(changer.sourceName),tostring(changer.kind or "cache"),how,
             tostring(changer.graftHow)))
-        changer.say("texture du skin : "..(changer.skin
-            and (changer.skin.kind.." "..tostring(changer.skin.kind=="surface"
+        changer.say("peinture : "..(changer.coats
+            and (#changer.coats.." SurfaceAppearance depuis "..tostring(changer.coatFrom))
+            or (changer.skin and (changer.skin.kind.." "..tostring(changer.skin.kind=="surface"
                 and changer.skin.value.Name or changer.skin.value))
-            or "aucune trouvee pour ce nom"))
+            or "aucune trouvee pour ce nom dans Assets.KnifeTextures")))
         changer.modelReport(model)
         changer.wornReport(worn)
         changer.flush()
