@@ -865,7 +865,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.32"}
+    models={},clones={},hidden={},version="2027-01-02.33"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -3128,7 +3128,13 @@ RunService:BindToRenderStep("SDClean",Enum.RenderPriority.First.Value,cleanCamer
 -- Après le script de caméra du jeu, sinon le champ de vision est réécrit chaque frame.
 RunService:BindToRenderStep("SDMisc",Enum.RenderPriority.Camera.Value+2,applyMisc)
 -- L'ESP projette juste après, donc avec la même matrice que celle qui sera rendue.
-RunService:BindToRenderStep("SDEsp",Enum.RenderPriority.Last.Value,stepEsp)
+-- L'ESP n'est plus dessiné ici. Il projette avec cam:WorldToViewportPoint, donc avec la
+-- matrice de la caméra au moment de l'appel. La déformation est écrite APRÈS, en toute fin
+-- d'étape de rendu : l'ESP calculait donc ses positions sur une matrice propre pendant que
+-- la frame s'affichait avec une matrice étirée. L'écart grandit avec la distance au centre
+-- de l'écran, et c'est ce qui faisait monter la barre de vie des cibles hautes.
+-- Il est appelé dans stretchState.requeue, juste après la déformation, sur la matrice
+-- réellement rendue.
 -- La déformation passe en dernier, après tout script du jeu : si le jeu réécrit le CFrame
 -- pendant qu'on tourne la tête, il le fait sur une matrice propre et la déformation est
 -- reposée ensuite. Last.Value + 5 pour passer après les liaisons faites à Last.Value.
@@ -3158,6 +3164,10 @@ function stretchState.requeue()
         end
     end
     stepStretch()
+    -- L'ESP en dernier, sur la matrice qui sera rendue : visée, déformation, puis tracé.
+    -- Sous pcall : une erreur de tracé ne doit pas emporter la reconnexion, sinon la visée
+    -- et la déformation s'arrêteraient avec lui pour le reste de la partie.
+    pcall(stepEsp)
     if stretchState.conn then stretchState.conn:Disconnect() end
     stretchState.conn=nil
     if not stretchState.stop then
