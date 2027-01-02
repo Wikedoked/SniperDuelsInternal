@@ -865,7 +865,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.33"}
+    models={},clones={},hidden={},version="2027-01-02.34"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1180,6 +1180,52 @@ end
 -- Shared.KnifeAssetResolver porte dans son nom ce qu'il fait : résoudre un couteau vers ses
 -- ressources. On ne suppose pas son interface, on la relève et on l'essaie. Ce qu'il rend
 -- est imprimé une fois, et utilisé seulement si c'est exploitable.
+-- Contenu des dossiers qui portent les couteaux et leurs peintures. C'est là que se lit la
+-- convention de nommage du jeu, et donc pourquoi une texture n'est pas trouvée. Une seule
+-- fois par session, et au chargement : le mettre derrière l'ouverture d'une page voulait
+-- dire ne jamais l'obtenir.
+function changer.assetReport()
+    if changer.assetsReported then return end
+    changer.assetsReported=true
+    local assets=game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
+    if not assets then
+        changer.say("ReplicatedStorage.Assets : absent")
+        return
+    end
+    for _,folder in ipairs({"Knives","KnifeTextures","KnifeTypes","KnifeThrowModels","Viewmodels"}) do
+        local node=assets:FindFirstChild(folder)
+        if node then
+            local kids=node:GetChildren()
+            changer.say(("Assets.%s : %d entrees"):format(folder,#kids))
+            for i,kid in ipairs(kids) do
+                if i>45 then changer.say("  ... et "..(#kids-45).." autres") break end
+                -- Pour un modèle, on dit aussi ce qu'il porte : c'est ce qui distingue une
+                -- forme nue d'une pièce qui emmène déjà sa peinture.
+                local extra=""
+                if kid:IsA("Model") or kid:IsA("Folder") then
+                    local mesh,texture,surface=0,0,0
+                    for _,sub in ipairs(kid:GetDescendants()) do
+                        if sub:IsA("MeshPart") then
+                            mesh=mesh+1
+                            if sub.TextureID~="" then texture=texture+1 end
+                        elseif sub:IsA("SurfaceAppearance") then surface=surface+1 end
+                    end
+                    extra=("  mesh:%d tex:%d surf:%d"):format(mesh,texture,surface)
+                elseif kid:IsA("MeshPart") then
+                    extra="  tex:"..(kid.TextureID~="" and kid.TextureID or "vide")
+                elseif kid:IsA("Texture") or kid:IsA("Decal") then
+                    extra="  "..kid.Texture
+                elseif kid:IsA("StringValue") then
+                    extra="  "..kid.Value
+                end
+                changer.say(("  %-34s %-16s%s"):format(kid.Name,kid.ClassName,extra))
+            end
+        else
+            changer.say("Assets."..folder.." : absent")
+        end
+    end
+    changer.resolver()
+end
 function changer.resolver()
     if changer.resolverTried then return changer.resolverModule end
     changer.resolverTried=true
@@ -1741,25 +1787,7 @@ function changer.dump(reason)
             changer.say(label.." : absent")
         end
     end
-    -- Contenu des deux dossiers qui portent les couteaux et leurs peintures : c'est là que
-    -- se lit la convention de nommage, et donc pourquoi une texture n'est pas trouvée.
-    local assets=game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
-    if assets then
-        for _,folder in ipairs({"Knives","KnifeTextures","KnifeTypes"}) do
-            local node=assets:FindFirstChild(folder)
-            if node then
-                local kids=node:GetChildren()
-                changer.say(("Assets.%s : %d entrees"):format(folder,#kids))
-                for i,kid in ipairs(kids) do
-                    if i>40 then changer.say("  ... et "..(#kids-40).." autres") break end
-                    changer.say(("  %-34s %s"):format(kid.Name,kid.ClassName))
-                end
-            else
-                changer.say("Assets."..folder.." : absent")
-            end
-        end
-    end
-    changer.resolver()
+    changer.assetReport()
     local list=changer.nearby or {}
     if #list>0 then
         changer.say("noms approchants rencontres :")
@@ -3362,6 +3390,10 @@ changer.say("SD-Classic charge  ·  build "..changer.version)
 -- Vitesse du couteau : lue une fois au chargement dans la configuration du jeu. Elle ne
 -- remplace jamais un réglage que tu as posé toi-même, elle ne comble que le zéro initial.
 task.spawn(function()
+    -- Relevé des dossiers de couteaux au chargement, avant tout le reste : c'est la donnée
+    -- qui décide du correctif de texture, et elle ne doit dépendre d'aucune page ouverte.
+    changer.say("--- dossiers de couteaux ---")
+    pcall(changer.assetReport)
     changer.say("--- vitesse du couteau, lecture de la configuration du jeu ---")
     local ok,speed,key=pcall(solver.readSpeed,changer.say)
     if ok and speed then
