@@ -8,7 +8,7 @@ local TOUCHE_MENU = Enum.KeyCode.Home
 local TOUCHE_SECONDAIRE = Enum.KeyCode.Insert
 local ECHELLE_MAX = 0.8 -- Grille de 1200 × 960 pixels. 0.8 = menu à 960 × 768 sur un grand écran, réduction proportionnelle en dessous.
 -- Réglages du menu, communs aux trois profils. La page CONFIG les modifie.
-local menu={key="Home",size=80,silentReset=""}
+local menu={key="Home",size=80}
 local IMAGE_LOGO = "" -- Facultatif. Vide = logo intégré.
 -- Source relancée après un téléport, quand l'exécuteur expose queue_on_teleport.
 local LOADER_URL = "https://raw.githubusercontent.com/Wikedoked/SniperDuelsInternal/main/SD-Classic.client.luau"
@@ -312,20 +312,6 @@ local function defaultAim()
 end
 local aim=defaultAim()
 local function aimKey(d) return d.activation=="Hold Key" end
--- Silent aim. remote et argindex sont les deux seules valeurs propres à ton build :
--- vides, le module travaille en automatique sur le premier Vector3 ou CFrame trouvé.
-local function defaultSilent()
-    -- fov : rayon en pixels du cône de redirection. Plus il est large, plus le vecteur
-    -- envoyé au serveur s'écarte de ce que ta caméra regarde, et ReplicatedStorage contient
-    -- un CheatCompensationService qui recalcule les coups. 80 px garde l'écart petit ;
-    -- 200 px, l'ancienne valeur, envoyait des trajectoires que rien ne justifie à l'écran.
-    -- los à vrai par défaut pour la même raison : un coup à travers un mur est le cas le
-    -- plus simple à recalculer côté serveur.
-    return {on=false,part="Head",fov=80,los=true,ignoreTeam=true,
-        hookmouse=false,hookray=true,hookremote=true,remote="",argindex=0}
-end
-local silent=defaultSilent()
-local function silentNeedsIndex(d) return d.hookremote end
 -- Dans un executeur, `script` est une table et non une Instance : on ne l'utilise que s'il est reel.
 local container=typeof(script)=="Instance" and script or nil
 local template=container and container:FindFirstChild("Personnage")
@@ -816,20 +802,6 @@ local aimOptions={
     {"Trajectory","trajectory","list",431,{"Camera","Camera Arc","Hand","Hand Arc"}},
     {"Reset Settings","reset","button",460}
 }
--- Silent aim. Trois points d'accroche, à cocher selon ce que le jeu utilise réellement.
-local silentOptions={
-    {"Target Part","part","list",141,{"Head","Torso","Legs"}},
-    {"FOV Radius","fov","number",170,20,300,"%d px"},
-    {"Check Line of Sight","los","toggle",199},
-    {"Skip Teammates","ignoreTeam","toggle",228},
-    {"Hook Mouse Hit","hookmouse","toggle",257},
-    {"Hook Raycast","hookray","toggle",286},
-    {"Hook Remotes","hookremote","toggle",315},
-    {"Remote Name","remote","text",344,nil,nil,nil,silentNeedsIndex},
-    {"Argument Index","argindex","number",373,0,8,"%d",silentNeedsIndex},
-    {"Log Remotes","logremotes","button",402},
-    {"Reset Settings","reset","button",431}
-}
 -- CHANGER : catalogue des couteaux et des gants de Knife Duels.
 -- Noms et raretés : knifeduels.com, liste des 57 couteaux publiée en août 2026.
 -- Chaque entrée : { numéro de rareté, nom, modèle }.
@@ -893,7 +865,7 @@ local IMAGES_GANTS={}
 -- supposition. Le CDN sert parfois encore la précédente pendant quelques minutes.
 local changer={looks={},images={},scanned=0,file="SD-Classic.changer.json",
     equipped=nil,originals=nil,conns={},lastReport="",lines={},wornBackup={},
-    models={},clones={},hidden={},version="2027-01-02.31"}
+    models={},clones={},hidden={},version="2027-01-02.32"}
 function changer.normalise(text)
     if type(text)~="string" then return "" end
     return (text:lower():gsub("[^%a%d]",""))
@@ -1132,6 +1104,35 @@ end
 -- PBRTextureSets. On la cherche par le nom exact du skin, et rien n'est appliqué si elle
 -- n'existe pas : un couteau blanc vaut mieux qu'une texture prise au hasard.
 function changer.skinTexture(name)
+    -- Le module du jeu d'abord : s'il rend une texture ou un objet qui en porte une, c'est
+    -- la bonne, et aucune recherche par nom ne vaut une résolution faite par le jeu.
+    local resolved,from=changer.resolve(name)
+    if resolved~=nil then
+        if type(resolved)=="string" and resolved~="" then
+            changer.say("texture resolue par "..tostring(from).." : "..resolved)
+            return {kind="texture",value=resolved}
+        end
+        if typeof(resolved)=="Instance" then
+            if resolved:IsA("SurfaceAppearance") then return {kind="surface",value=resolved} end
+            if resolved:IsA("MeshPart") and resolved.TextureID~="" then
+                return {kind="texture",value=resolved.TextureID}
+            end
+            for _,kid in ipairs(resolved:GetDescendants()) do
+                if kid:IsA("SurfaceAppearance") then return {kind="surface",value=kid} end
+                if kid:IsA("MeshPart") and kid.TextureID~="" then
+                    return {kind="texture",value=kid.TextureID}
+                end
+            end
+        end
+        if type(resolved)=="table" then
+            for key,value in pairs(resolved) do
+                if type(value)=="string" and value:find("rbxassetid") then
+                    changer.say("texture resolue par "..tostring(from).."."..tostring(key))
+                    return {kind="texture",value=value}
+                end
+            end
+        end
+    end
     local wanted=changer.normalise(name)
     local rs=game:GetService("ReplicatedStorage")
     local assets=rs:FindFirstChild("Assets")
@@ -1173,6 +1174,68 @@ function changer.skinTexture(name)
             end
         end)
         if found then return found end
+    end
+    return nil
+end
+-- Shared.KnifeAssetResolver porte dans son nom ce qu'il fait : résoudre un couteau vers ses
+-- ressources. On ne suppose pas son interface, on la relève et on l'essaie. Ce qu'il rend
+-- est imprimé une fois, et utilisé seulement si c'est exploitable.
+function changer.resolver()
+    if changer.resolverTried then return changer.resolverModule end
+    changer.resolverTried=true
+    local shared=game:GetService("ReplicatedStorage"):FindFirstChild("Shared")
+    local module=shared and shared:FindFirstChild("KnifeAssetResolver")
+    if not module or not module:IsA("ModuleScript") then
+        changer.say("KnifeAssetResolver : absent")
+        return nil
+    end
+    local ok,data=pcall(require,module)
+    if not ok then
+        changer.say("KnifeAssetResolver : require a echoue  "..tostring(data))
+        return nil
+    end
+    changer.say("KnifeAssetResolver rendu : "..type(data))
+    if type(data)=="table" then
+        local keys={}
+        for key,value in pairs(data) do
+            table.insert(keys,tostring(key)..":"..type(value))
+        end
+        table.sort(keys)
+        changer.say("  "..table.concat(keys,"  "))
+    end
+    changer.resolverModule=data
+    return data
+end
+-- Essai de résolution par le module du jeu. Chaque candidat est appelé sous pcall, et le
+-- premier résultat exploitable gagne. Rien n'est inventé : si aucun n'aboutit, on rend nil.
+function changer.resolve(name)
+    local data=changer.resolver()
+    if not data then return nil end
+    local tries={}
+    if type(data)=="function" then table.insert(tries,data) end
+    if type(data)=="table" then
+        for key,value in pairs(data) do
+            if type(value)=="function" then
+                local flat=tostring(key):lower()
+                if flat:find("resolve") or flat:find("get") or flat:find("model")
+                    or flat:find("texture") or flat:find("asset") or flat:find("knife") then
+                    table.insert(tries,value)
+                end
+            end
+        end
+        -- Table de données indexée par nom : le cas le plus simple, essayé aussi.
+        for key,value in pairs(data) do
+            if changer.normalise(tostring(key))==changer.normalise(name) then
+                return value,"KnifeAssetResolver["..tostring(key).."]"
+            end
+        end
+    end
+    for _,fn in ipairs(tries) do
+        local ok,result=pcall(fn,name)
+        if not ok then ok,result=pcall(fn,data,name) end
+        if ok and result~=nil and result~=false then
+            return result,"KnifeAssetResolver()"
+        end
     end
     return nil
 end
@@ -1678,6 +1741,25 @@ function changer.dump(reason)
             changer.say(label.." : absent")
         end
     end
+    -- Contenu des deux dossiers qui portent les couteaux et leurs peintures : c'est là que
+    -- se lit la convention de nommage, et donc pourquoi une texture n'est pas trouvée.
+    local assets=game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
+    if assets then
+        for _,folder in ipairs({"Knives","KnifeTextures","KnifeTypes"}) do
+            local node=assets:FindFirstChild(folder)
+            if node then
+                local kids=node:GetChildren()
+                changer.say(("Assets.%s : %d entrees"):format(folder,#kids))
+                for i,kid in ipairs(kids) do
+                    if i>40 then changer.say("  ... et "..(#kids-40).." autres") break end
+                    changer.say(("  %-34s %s"):format(kid.Name,kid.ClassName))
+                end
+            else
+                changer.say("Assets."..folder.." : absent")
+            end
+        end
+    end
+    changer.resolver()
     local list=changer.nearby or {}
     if #list>0 then
         changer.say("noms approchants rencontres :")
@@ -1984,9 +2066,6 @@ local currentRender=0
 -- paint() tourne après, donc les références sont déjà résolues au premier dessin.
 local presetSelected
 local presetRefresh,presetSave,presetApply,presetRename,presetDelete
--- Sous-onglet de COMBAT : 1 aimbot, 2 silent aim. Le moteur est défini plus bas.
-local combatTab=1
-local installSilent,logRemotes
 local function askName(title,initial,accept)
     local w,h=300,120
     local box=popup(150,170,w,h)
@@ -2129,8 +2208,6 @@ paint=function()
                             for k in pairs(data) do data[k]=nil end
                             for k,v in pairs(fresh) do data[k]=v end
                             applyMisc() applyMiscOnce()
-                        elseif shared==silent then
-                            for k,v in pairs(defaultSilent()) do shared[k]=v end
                         elseif shared then
                             for k,v in pairs(defaultAim()) do shared[k]=v end
                         elseif key=="config" then
@@ -2142,10 +2219,6 @@ paint=function()
                             for k,v in pairs(fresh) do data[k]=v end
                         else state[key]=initial()[key] end
                         listen=nil paint()
-                    elseif field=="logremotes" then
-                        if logRemotes then logRemotes(15) end
-                        caption.Text="Logging 15s  ·  check console"
-                        task.delay(15,function() if caption.Parent then caption.Text=title end end)
                     else
                         clearCache()
                         caption.Text="Cache Cleared"
@@ -2231,73 +2304,15 @@ paint=function()
         end
     end
     if section==1 then
-        local silentMode=combatTab==2
-        local data=silentMode and silent or aim
-        local a=panel(117,silentMode and "SILENT AIM" or "AIMBOT",
-            silentMode and "Redirect the hit, no camera move" or "Auto-aim inside the FOV circle",1,data)
-        -- Sous-onglets, sur la bande libre entre l'en-tête et la première ligne.
-        for i,name in ipairs({"AIMBOT","SILENT"}) do
-            local picked=combatTab==i
-            local tabBtn=corner(hit(a,name,6+113*(i-1),42,109,24,7),radius+1)
-            tabBtn.BackgroundColor3=picked and color or edge
-            tabBtn.BackgroundTransparency=picked and .45 or .94
-            label(tabBtn,"Titre",name,0,0,109,24,11,picked and white or muted,picked,center)
-            if not picked then
-                tabBtn.Activated:Connect(function() combatTab=i listen=nil paint() end)
-            end
-        end
-        local b=panel(360,silentMode and "SILENT STATUS" or "AIM PREVIEW","",6)
+        local a=panel(117,"AIMBOT","Auto-aim inside the FOV circle",1,aim)
+        local b=panel(360,"AIM PREVIEW","",6)
         local stage=frame(b,"Aperçu",0,0,234,421,white,1,1)
-        local function drawSilentStatus()
-            local hooked=false
-            -- Relevé des capacités à la simple ouverture de l'onglet, sans rien activer.
-            -- Le faire dépendre de l'interrupteur voulait dire qu'un interrupteur qui ne
-            -- répond pas emporte aussi le moyen de savoir pourquoi.
-            silentState.report(silent.on and "panneau ouvert, silent actif"
-                or "panneau ouvert, silent au repos")
-            if silent.on then
-                local outcome=installSilent and installSilent() or "missing"
-                hooked=outcome=="ok" or outcome=="already"
-                silentState.report(outcome)
-                if not hooked then
-                    label(stage,"Valeur",outcome=="missing"
-                        and "Your executor does not expose getrawmetatable, setreadonly, newcclosure and getnamecallmethod. Silent aim cannot be installed."
-                        or ("Hook failed: "..tostring(outcome)),14,44,206,80,11,rgb(255,122,122),false).TextWrapped=true
-                end
-            end
-            local function line2(y,name,value,tint)
-                label(stage,"Nom",name,14,y,120,18,12,fg,false)
-                label(stage,"Valeur",value,100,y,120,18,12,tint or muted,false,right)
-            end
-            local y=silent.on and 132 or 44
-            line2(y,"Hooks",silent.on and (hooked and
-                ((silentState.targeted or 0)>0
-                    and (silentState.targeted.." remotes, targeted")
-                    or "metatable") or "not installed") or "off",
-                (silent.on and hooked) and rgb(57,250,146) or muted)
-            if silent.on and not hooked and silentState.why~="" then
-                line2(y+168,"Why",tostring(silentState.why),rgb(255,178,122))
-            end
-            line2(y+28,"Mouse.Hit",silent.hookmouse
-                and (silentState.indexHooked and "on" or "on, needs reload") or "off",
-                (silent.hookmouse and not silentState.indexHooked) and rgb(255,178,122) or nil)
-            line2(y+56,"Raycast",silent.hookray and "on" or "off")
-            line2(y+84,"Remotes",silent.hookremote and "on" or "off")
-            line2(y+112,"Remote name",silent.remote=="" and "any" or silent.remote)
-            line2(y+140,"Argument",silent.argindex==0 and "first vector" or ("#"..silent.argindex))
-            local note=label(stage,"Valeur","Press Log Remotes, throw one knife, then read the console. The line that appears on the throw names the remote and the type of each argument. Put that name in Remote Name and the position of the Vector3 or CFrame in Argument Index. This game ships a CheatCompensationService: a rewritten hit is recomputed server side, and a wide FOV Radius sends shots your camera cannot justify.",14,y+174,206,110,11,muted,false)
-            note.TextWrapped=true
-        end
         local function refresh()
             syncFov()
             stage:ClearAllChildren()
-            if silentMode then drawSilentStatus() else drawAimPreview(stage,aim,fg,color) end
+            drawAimPreview(stage,aim,fg,color)
         end
-        if silentMode then
-            rows(a,117,silentOptions,"silent",refresh,silent)
-        else
-            rows(a,117,aimOptions,"aim",refresh,aim)
-        end
+        rows(a,117,aimOptions,"aim",refresh,aim)
         refresh()
     elseif section==2 then
         local a=panel(117,"ESP Settings","Configure player visuals",2,state.esp)
@@ -2852,364 +2867,6 @@ local function stepAim(dt)
 end
 RunService:BindToRenderStep("SDAim",Enum.RenderPriority.Camera.Value+1,stepAim)
 
--- SILENT AIM ----------------------------------------------------------------------
--- Trois architectures possibles, et on ne sait pas laquelle le jeu utilise tant qu'on
--- n'a pas regardé : soit le client envoie une direction au serveur, soit il fait
--- lui-même le raycast, soit le serveur simule tout. Les deux premières se détournent,
--- la troisième est hors de portée d'un script client. Les trois accroches ci-dessous
--- couvrent les deux premières ; Log Remotes sert à trancher laquelle.
-local function silentPick()
-    local cam=workspace.CurrentCamera
-    if not cam then return nil end
-    local me=Players.LocalPlayer
-    local origin=cam.CFrame.Position
-    local center=cam.ViewportSize/2
-    local best,bestDist
-    for _,p in ipairs(Players:GetPlayers()) do
-        local char=p.Character
-        local hum=char and char:FindFirstChildOfClass("Humanoid")
-        local alive=p~=me and solver.alive(char,hum)
-        local part=alive and hostile(p,silent) and aimPart(char,silent)
-        if part then
-            local v,onScreen=cam:WorldToViewportPoint(part.Position)
-            local dist=(V(v.X,v.Y)-center).Magnitude
-            if onScreen and dist<=silent.fov and (silent.los==false or clearPath(origin,part,char)) then
-                if not bestDist or dist<bestDist then best,bestDist=part,dist end
-            end
-        end
-    end
-    return best
-end
-local silentState={hooked=false,indexHooked=false,logging=false,seen={},dead=false,targeted=0,why="",
-    pickFrame=-1,picked=nil,mouse=nil}
--- Cible mise en cache pour la frame en cours. silentPick balaie tous les joueurs et tire
--- des rayons ; le hook __index est appelé à chaque lecture de propriété du jeu, et un scan
--- complet par lecture gelait le client. Un scan par frame au maximum.
-function silentState.target()
-    local now=os.clock()
-    -- Huit millisecondes : plus court qu'une frame à 120 images par seconde, donc au plus
-    -- un balayage par frame quoi que fasse le jeu avec ses lectures.
-    if now-silentState.pickFrame<.008 then return silentState.picked end
-    silentState.pickFrame=now
-    silentState.picked=silentPick()
-    return silentState.picked
-end
--- La souris du joueur, obtenue une fois. Comparer une instance est immédiat, là où un
--- pcall suivi d'un IsA sur chaque lecture de Hit coûtait à chaque appel.
-function silentState.isMouse(self)
-    if silentState.mouse==nil then
-        local ok,m=pcall(function() return Players.LocalPlayer:GetMouse() end)
-        silentState.mouse=(ok and m) or false
-    end
-    return silentState.mouse and self==silentState.mouse
-end
-local function silentReady()
-    return silent.on and not main.Visible and not silentState.dead
-end
--- Le relevé du 2 janvier 2027 montre ReplicatedStorage.CombatNet avec des paires de noms
--- qui ne diffèrent que par un caractère invisible : C_d284c2a4 et C_d284c2a4 plus un
--- U+200B. Un nom recopié à la main ne correspondra jamais à celui qui porte le caractère.
--- On compare donc sur les seuls caractères imprimables ASCII.
-function silentState.plain(text)
-    if type(text)~="string" then return "" end
-    return (text:gsub("[^%w%p]",""):gsub("%s",""))
-end
--- Nom lisible pour le journal : les caractères hors ASCII sont rendus en \uXXXX, sinon les
--- deux jumeaux s'affichent à l'identique dans la console et restent indiscernables.
-function silentState.escape(text)
-    if type(text)~="string" then return "?" end
-    return (text:gsub("[\128-\255\1-\31]",function(c)
-        return string.format("\\x%02X",string.byte(c))
-    end))
-end
--- Remplace le premier Vector3 ou CFrame trouvé, y compris à l'intérieur d'une table.
--- Les paquets de ce jeu passent par Packages.net et Packages.comm, qui emballent souvent
--- les arguments dans une table : chercher au seul premier niveau ratait la cible.
-local function redirectValue(value,target)
-    local kind=typeof(value)
-    if kind=="Vector3" then return target.Position,true end
-    if kind=="CFrame" then return CFrame.lookAt(value.Position,target.Position),true end
-    if kind=="table" then
-        for key,inner in pairs(value) do
-            local replaced,done=redirectValue(inner,target)
-            if done then value[key]=replaced return value,true end
-        end
-    end
-    return value,false
-end
-local function redirectArgs(args,count,target)
-    local index=silent.argindex
-    local function swap(i)
-        local replaced,done=redirectValue(args[i],target)
-        if done then args[i]=replaced end
-        return done
-    end
-    if index>0 then return index<=count and swap(index) end
-    for i=1,count do
-        if swap(i) then return true end
-    end
-    return false
-end
--- Accroche ciblée. Le relevé montre ReplicatedStorage.CombatNet avec huit remotes, et le
--- jeu emballe son réseau dans Packages.net : détourner la métatable fait passer tout le
--- jeu par une fermeture Lua et suffit à figer le client. On ne détourne donc que la
--- méthode FireServer de ces remotes-là, ce qui ne coûte rien au reste.
-function silentState.installTargeted()
-    local hookfn=capability(function() return hookfunction end,
-        function() return replaceclosure end,
-        function() return hookfunc end)
-    local newc=capability(function() return newcclosure end)
-    if not hookfn then return "no hookfunction" end
-    local net=game:GetService("ReplicatedStorage"):FindFirstChild("CombatNet")
-    if not net then return "no CombatNet" end
-    local count=0
-    for _,obj in ipairs(net:GetDescendants()) do
-        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
-            local method=obj:IsA("RemoteEvent") and "FireServer" or "InvokeServer"
-            local original
-            local replacement=function(self,...)
-                if silentState.dead or not silent.on or main.Visible then
-                    return original(self,...)
-                end
-                -- Filtre par nom si tu en as posé un, sur les caractères imprimables.
-                local keep=silent.remote==""
-                if not keep then
-                    local okName,name=pcall(function() return self.Name end)
-                    keep=okName and silentState.plain(name)==silentState.plain(silent.remote)
-                end
-                if keep and silent.hookremote then
-                    local target=silentState.target()
-                    if target then
-                        local args=table.pack(...)
-                        if redirectArgs(args,args.n,target) then
-                            return original(self,table.unpack(args,1,args.n))
-                        end
-                    end
-                end
-                if silentState.logging then
-                    local okName,name=pcall(function() return self.Name end)
-                    local key=okName and name or tostring(self)
-                    if not silentState.seen[key] then
-                        silentState.seen[key]=true
-                        local packed=table.pack(...)
-                        local kinds={}
-                        for i=1,packed.n do
-                            kinds[i]=i..":"..typeof(packed[i]).."="..tostring(packed[i])
-                        end
-                        changer.say(method.." -> "..silentState.escape(key)
-                            .."  "..table.concat(kinds,"  "))
-                    end
-                end
-                return original(self,...)
-            end
-            local ok=pcall(function()
-                original=hookfn(obj[method],newc and newc(replacement) or replacement)
-            end)
-            if ok and original then count=count+1 end
-        end
-    end
-    if count==0 then return "no remote hooked" end
-    silentState.hooked=true
-    silentState.targeted=count
-    return "ok"
-end
--- Capacités de l'executeur, relevées et non supposées. C'est ce qui décide quelle voie est
--- ouverte, et sans ce relevé on en serait à deviner pourquoi rien ne s'installe.
-function silentState.report(outcome)
-    if silentState.reported==outcome then return end
-    silentState.reported=outcome
-    changer.say("--- silent aim : installation ---")
-    changer.say("resultat : "..tostring(outcome))
-    local names={"hookfunction","replaceclosure","hookfunc","newcclosure","checkcaller",
-        "getrawmetatable","setreadonly","getnamecallmethod","getconnections","getgc"}
-    local present={}
-    for _,fname in ipairs(names) do
-        local ok,value=pcall(function() return (getfenv and getfenv() or _G)[fname] end)
-        if not ok or type(value)~="function" then
-            local ok2,value2=pcall(function() return rawget(_G,fname) end)
-            value=(ok2 and value2) or nil
-        end
-        table.insert(present,fname.."="..(type(value)=="function" and "oui" or "non"))
-    end
-    changer.say(table.concat(present,"  "))
-    local net=game:GetService("ReplicatedStorage"):FindFirstChild("CombatNet")
-    if net then
-        local remotes=0
-        for _,obj in ipairs(net:GetDescendants()) do
-            if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
-                remotes=remotes+1
-                changer.say("  "..silentState.escape(obj.Name).."  "..obj.ClassName)
-            end
-        end
-        changer.say("CombatNet : "..remotes.." remotes")
-    else
-        changer.say("CombatNet absent")
-    end
-    changer.flush()
-end
-installSilent=function()
-    if silentState.hooked then return "already" end
-    -- Voie ciblée d'abord. Elle ne touche pas à la métatable, donc elle ne coûte rien au
-    -- reste du jeu. La métatable n'est essayée que si elle échoue.
-    local targeted=silentState.installTargeted()
-    if targeted=="ok" then return "ok" end
-    silentState.why=targeted
-    -- La métatable n'est plus installée d'office. Elle fait passer tout le jeu par une
-    -- fermeture Lua, ce qui fige ce client : elle n'est tentée que si tu demandes
-    -- explicitement Hook Mouse Hit, la seule fonction qui en a réellement besoin.
-    if not silent.hookmouse then return "targeted failed: "..targeted end
-    local getraw=capability(function() return getrawmetatable end)
-    local setro=capability(function() return setreadonly end)
-    local newc=capability(function() return newcclosure end)
-    local getnc=capability(function() return getnamecallmethod end)
-    local checkc=capability(function() return checkcaller end)
-    if not (getraw and setro and newc and getnc) then return "missing" end
-    local ok,err=pcall(function()
-        local mt=getraw(game)
-        setro(mt,false)
-        local oldNamecall=mt.__namecall
-        local oldIndex=mt.__index
-        mt.__namecall=newc(function(self,...)
-            -- Sortie immédiate quand il n'y a rien à faire. Ce hook voit tous les appels de
-            -- méthode du jeu : tant que le silent aim est au repos et que rien n'enregistre,
-            -- il ne doit coûter qu'une lecture de champ, pas un appel à getnamecallmethod,
-            -- qui est la partie chère chez la plupart des executeurs.
-            if not (silentState.logging or silentReady()) then return oldNamecall(self,...) end
-            -- checkcaller avant getnamecallmethod : le test le moins cher passe en premier,
-            -- et il écarte tous les appels venant de nos propres scripts.
-            if checkc and checkc() then return oldNamecall(self,...) end
-            local method=getnc()
-            if silentState.logging and (method=="FireServer" or method=="InvokeServer") then
-                local okName,rawName=pcall(function() return self.Name end)
-                local key=(okName and rawName or tostring(self))
-                if not silentState.seen[key] then
-                    silentState.seen[key]=true
-                    local kinds={}
-                    -- table.pack et non ipairs : un nil au milieu coupait l'énumération et
-                    -- la moitié des arguments n'apparaissait jamais dans le journal.
-                    local packed=table.pack(...)
-                    for i=1,packed.n do
-                        local v=packed[i]
-                        local kind=typeof(v)
-                        local shown=kind
-                        if kind=="Vector3" or kind=="CFrame" or kind=="number"
-                            or kind=="string" or kind=="boolean" then
-                            shown=kind.."="..tostring(v)
-                        elseif kind=="table" then
-                            local keys=0
-                            for _ in pairs(v) do keys=keys+1 end
-                            shown="table["..keys.."]"
-                        elseif kind=="Instance" then
-                            shown="Instance:"..v.ClassName
-                        end
-                        kinds[i]=i..":"..shown
-                    end
-                    changer.say(method.." -> "..silentState.escape(key)
-                        .."  "..table.concat(kinds,"  "))
-                end
-            end
-            if silentReady() then
-                if silent.hookremote and (method=="FireServer" or method=="InvokeServer") then
-                    local named=silent.remote==""
-                    if not named then
-                        local okName,name=pcall(function() return self.Name end)
-                        -- Comparaison sur les caractères imprimables : le nom que tu tapes
-                        -- ne peut pas contenir le U+200B que porte le vrai remote.
-                        named=okName and silentState.plain(name)==silentState.plain(silent.remote)
-                    end
-                    if named then
-                        local target=silentState.target()
-                        if target then
-                            local args=table.pack(...)
-                            if redirectArgs(args,args.n,target) then
-                                return oldNamecall(self,table.unpack(args,1,args.n))
-                            end
-                        end
-                    end
-                end
-                if silent.hookray and (method=="Raycast" or method=="FindPartOnRay") then
-                    local target=silentState.target()
-                    if target then
-                        local args=table.pack(...)
-                        if method=="Raycast" and typeof(args[1])=="Vector3" and typeof(args[2])=="Vector3" then
-                            local reach=args[2].Magnitude
-                            local aim=(target.Position-args[1])
-                            if aim.Magnitude>1e-3 then
-                                args[2]=aim.Unit*reach
-                                return oldNamecall(self,table.unpack(args,1,args.n))
-                            end
-                        elseif method=="FindPartOnRay" and typeof(args[1])=="Ray" then
-                            local from=args[1].Origin
-                            local reach=args[1].Direction.Magnitude
-                            local aim=(target.Position-from)
-                            if aim.Magnitude>1e-3 then
-                                args[1]=Ray.new(from,aim.Unit*reach)
-                                return oldNamecall(self,table.unpack(args,1,args.n))
-                            end
-                        end
-                    end
-                end
-            end
-            return oldNamecall(self,...)
-        end)
-        -- __index n'est remplacé QUE si Hook Mouse Hit est demandé. Ce hook voit chaque
-        -- lecture de propriété de chaque instance du jeu — des dizaines de milliers par
-        -- seconde — et les faire passer par une fermeture Lua suffit à figer le client,
-        -- quel que soit le filtre qu'on met dedans. Sans ce réglage, la métatable garde
-        -- son __index d'origine et le jeu tourne à sa vitesse normale.
-        -- Tout ce qui est cher vient après le test le plus sélectif : la clé d'abord, ce
-        -- qui écarte la quasi-totalité des appels en une comparaison de chaîne, puis le
-        -- réglage, puis l'identité de la souris, et seulement ensuite le balayage.
-        if silent.hookmouse then
-        mt.__index=newc(function(self,key)
-            if key=="Hit" or key=="Target" then
-                if silent.hookmouse and silentReady()
-                    and (not checkc or not checkc())
-                    and silentState.isMouse(self) then
-                    local target=silentState.target()
-                    if target then
-                        if key=="Hit" then
-                            -- L'orientation de la souris est conservée : un CFrame sans
-                            -- rotation cassait les scripts de déplacement du jeu, qui lisent
-                            -- Mouse.Hit pour orienter le personnage.
-                            local ok,current=pcall(function() return oldIndex(self,key) end)
-                            if ok and typeof(current)=="CFrame" then
-                                return current-current.Position+target.Position
-                            end
-                            return CFrame.new(target.Position)
-                        end
-                        return target
-                    end
-                end
-            end
-            return oldIndex(self,key)
-        end)
-        silentState.indexHooked=true
-        end
-        setro(mt,true)
-    end)
-    if not ok then return "error:"..tostring(err) end
-    silentState.hooked=true
-    return "ok"
-end
-logRemotes=function(seconds)
-    silentState.seen={}
-    silentState.logging=true
-    changer.say("--- enregistrement des remotes, "..seconds.."s : lance un couteau ---")
-    task.delay(seconds,function()
-        silentState.logging=false
-        local count=0
-        for _ in pairs(silentState.seen) do count=count+1 end
-        changer.say("enregistrement termine, "..count.." remotes distincts")
-        if count==0 then
-            changer.say("aucun remote vu : soit les accroches ne sont pas installees,")
-            changer.say("soit le jeu passe par un wrapper qui appelle FireServer hors de")
-            changer.say("ton contexte. Regarde ReplicatedStorage.CombatNet dans ce cas.")
-        end
-        -- Le journal part par les mêmes voies que le reste : fichier et presse-papiers.
-        changer.flush()
-    end)
-end
 connect(UIS.InputBegan,function(input,processed)
     -- Sans lissage, la caméra est placée dès l'appui pour que le lancer parte sur la cible.
     if processed or aim.smooth~=0 then return end
@@ -3314,9 +2971,32 @@ local function stepEsp()
         else
             local rec=espCache[p]
             if not rec then rec=buildEspRecord() espCache[p]=rec end
+            -- Boîte calculée sur les seules pièces de corps. GetBoundingBox englobe les
+            -- accessoires, l'outil tenu et toute pièce greffée sur le personnage : une
+            -- seule soudée de travers étirait la boîte de plusieurs dizaines de studs, et
+            -- la barre de vie partait en haut de l'écran avec elle.
             local ok,cf,size=pcall(function()
-                local a,b=char:GetBoundingBox()
-                return a,b
+                local lo,hi
+                for _,obj in ipairs(char:GetChildren()) do
+                    if obj:IsA("BasePart") and changer.body[obj.Name] then
+                        local half=obj.Size/2
+                        local at=obj.Position
+                        local a=at-half
+                        local b=at+half
+                        if not lo then
+                            lo,hi=a,b
+                        else
+                            lo=Vector3.new(math.min(lo.X,a.X),math.min(lo.Y,a.Y),math.min(lo.Z,a.Z))
+                            hi=Vector3.new(math.max(hi.X,b.X),math.max(hi.Y,b.Y),math.max(hi.Z,b.Z))
+                        end
+                    end
+                end
+                -- Aucune pièce de corps reconnue : on retombe sur la boîte du moteur.
+                if not lo then
+                    local a,b=char:GetBoundingBox()
+                    return a,b
+                end
+                return CFrame.new((lo+hi)/2),(hi-lo)
             end)
             local boxed=false
             local x1,y1,x2,y2=0,0,0,0
@@ -3336,8 +3016,18 @@ local function stepEsp()
                     if v.Y>maxY then maxY=v.Y end
                 end
                 if infront and maxX>minX and maxY>minY then
-                    boxed=true
-                    x1,y1,x2,y2=minX,minY,maxX,maxY
+                    -- Bornage à l'écran, avec une marge d'une hauteur de viewport. Sans lui,
+                    -- une cible collée à la caméra produit une boîte de plusieurs milliers
+                    -- de pixels et tout ce qui s'y accroche sort du cadre.
+                    local vw,vh=cam.ViewportSize.X,cam.ViewportSize.Y
+                    minX=math.clamp(minX,-vw,vw*2)
+                    maxX=math.clamp(maxX,-vw,vw*2)
+                    minY=math.clamp(minY,-vh,vh*2)
+                    maxY=math.clamp(maxY,-vh,vh*2)
+                    if maxX>minX and maxY>minY then
+                        boxed=true
+                        x1,y1,x2,y2=minX,minY,maxX,maxY
+                    end
                 end
             end
             rec.chams.Adornee=e.glow and char or nil
@@ -3482,11 +3172,6 @@ screen.Destroying:Connect(function()
     RunService:UnbindFromRenderStep("SDMisc")
     RunService:UnbindFromRenderStep("SDStretch")
     RunService:UnbindFromRenderStep("SDClean")
-    -- Les accroches du silent aim restent en place dans la métatable : on ne peut pas les
-    -- retirer proprement sans risquer d'écraser celles d'un autre script. Ce drapeau les
-    -- fait passer en transparent, ce qui revient au même sans toucher à la métatable.
-    silentState.dead=true
-    silentState.logging=false
     -- La réapplication se reconnecte elle-même : sans ce drapeau elle survivrait au menu.
     stretchState.stop=true
     if stretchState.conn then stretchState.conn:Disconnect() stretchState.conn=nil end
@@ -3551,7 +3236,7 @@ local function restoreInto(target,source)
     end
 end
 local function captureConfig()
-    local data={aim=packValue(aim),silent=packValue(silent),menu=packValue(menu),
+    local data={aim=packValue(aim),menu=packValue(menu),
         ui=packValue(pages[1].ui),misc=packValue(pages[1].misc),pages={}}
     for i=1,#pages do
         local slice={}
@@ -3577,7 +3262,6 @@ end
 local function applyConfigData(data)
     if type(data)~="table" then return false end
     restoreInto(aim,data.aim)
-    restoreInto(silent,data.silent)
     restoreInto(menu,data.menu)
     restoreInto(pages[1].ui,data.ui)
     restoreInto(pages[1].misc,data.misc)
@@ -3659,21 +3343,12 @@ presetDelete=function(name)
     presetsWrite()
 end
 loadConfig()
--- Le silent aim repart coupé, une fois, au passage à cette version. Les accroches
--- installées d'office figeaient ce client, et une config enregistrée avec silent.on à vrai
--- rejouait le gel à chaque lancement sans que rien dans le menu ne l'explique.
-if silent.on and menu.silentReset~="2027-01-02.28" then
-    silent.on=false
-    silent.hookmouse=false
-    menu.silentReset="2027-01-02.28"
-end
 -- Bannière de chargement : elle dit quelle version tourne, et elle sert de test de console.
 -- Rien ici, c'est que ta console n'affiche ni print ni warn, et le relevé se lira alors
 -- dans SD-Classic.dump.txt.
 -- La bannière passe par le journal : sans elle dans le fichier, un relevé ne disait pas
 -- quelle version l'avait produit, et je devais le deviner à son contenu.
-changer.say("SD-Classic charge  ·  build "..changer.version
-    .."  ·  silent="..tostring(silent.on).."  hookmouse="..tostring(silent.hookmouse))
+changer.say("SD-Classic charge  ·  build "..changer.version)
 -- Vitesse du couteau : lue une fois au chargement dans la configuration du jeu. Elle ne
 -- remplace jamais un réglage que tu as posé toi-même, elle ne comble que le zéro initial.
 task.spawn(function()
